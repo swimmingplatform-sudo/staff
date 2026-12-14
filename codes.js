@@ -31,7 +31,7 @@ window.initCodes = function () {
     $('tabStudents').onclick = () => showTab('s');
     $('tabCodes').onclick = () => showTab('c');
     window.showTab = which => {
-        [['s', 'tabStudents', 'studentsView'], ['c', 'tabCodes', 'codesView'], ['t', 'tabStaff', 'staffView'], ['h', 'tabHidden', 'hiddenView']].forEach(([k, bt, vw]) => {
+        [['s', 'tabStudents', 'studentsView'], ['c', 'tabCodes', 'codesView'], ['t', 'tabStaff', 'staffView'], ['h', 'tabHidden', 'hiddenView'], ['a', 'tabAudit', 'auditView']].forEach(([k, bt, vw]) => {
             if (!$(bt) || !$(vw)) return;
             $(vw).classList.toggle('hidden', which !== k);
             $(bt).className = 'px-5 py-2 rounded-full font-bold transition ' + (which === k ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800') + ($(bt).dataset.gated && !$(bt).dataset.on ? ' hidden' : '');
@@ -40,6 +40,7 @@ window.initCodes = function () {
         if (which === 'c') loadCodes();
         if (which === 't' && window.loadStaff) loadStaff();
         if (which === 'h' && window.loadHidden) loadHidden();
+        if (which === 'a' && window.loadAudit) loadAudit();
     };
 
     // ---- نموذج توليد أكواد ----

@@ -37,11 +37,12 @@ async function boot() {
         await db.auth.signOut();
         if (stErr) {
             console.error(stErr);
-            return loginError(`تعذر التحقق من صلاحيتك: ${[stErr.code, stErr.message].filter(Boolean).join(' | ')}`);
+            return loginError('تعذر التحقق من صلاحيتك الآن. حاول مرة تانية بعد شوية.');
         }
         if (mail.endsWith('@students.swimacademy-app.com'))
             return loginError('ده حساب طالب (مسجّل دخول من موقع الطلاب على نفس العنوان). تم تسجيل خروجه، ادخل الآن بإيميل الموظف.');
-        return loginError(`الحساب ${mail} غير مسجّل كموظف. المعرّف: ${uid}`);
+        console.warn('Not a staff account:', mail, uid);
+        return loginError('هذا الحساب غير مسجّل كموظف.');
     }
     $('loginView').classList.add('hidden');
     $('dashView').classList.remove('hidden');
@@ -54,13 +55,14 @@ async function boot() {
     $('who').textContent = `${staff.name} (${ROLE_AR[staff.role] || staff.role})`;
     await load();
     if (window.initCodes) initCodes();
+    if (window.initAudit) initAudit();      // لازم قبل initStaff (هي اللي بتفتح أول تبويب)
     if (window.initStaff) initStaff();
 }
 
 // ---------- تحميل وعرض ----------
 async function load() {
     const [s, u, t] = await Promise.all([
-        db.from('students').select('id, membership_number, name, phone, parent_name, parent_phone, age, is_hidden').order('membership_number'),
+        db.from('students').select('id, membership_number, name, phone, parent_name, parent_phone, age, is_hidden, account_locked').order('membership_number'),
         db.from('subscriptions').select('id, student_id, status, start_date, end_date, total_sessions, used_sessions, subscription_types(name)').order('created_at', { ascending: false }),
         db.from('subscription_types').select('id, name, price').eq('is_active', true).order('sort_order')
     ]);
@@ -95,7 +97,7 @@ function render() {
         const b = mk('button', 'px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold', 'إدارة');
         b.onclick = () => openStudent(st);
         act.append(b);
-        tr.append(mk('td', 'p-3 text-slate-400', '#' + st.membership_number), mk('td', 'p-3 font-semibold', st.name), mk('td', 'p-3', st.phone), subCell, act);
+        tr.append(mk('td', 'p-3 text-slate-400', '#' + st.membership_number), mk('td', 'p-3 font-semibold', (st.account_locked ? '🔒 ' : '') + st.name), mk('td', 'p-3', st.phone), subCell, act);
         return tr;
     }));
     if (!list.length) $('rows').append(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-slate-500">لا توجد نتائج</td>' }));
@@ -115,6 +117,9 @@ function openStudent(st) {
     card.append(x, mk('h3', 'text-xl font-black', st.name),
         mk('p', 'text-sm text-slate-400 mb-4', `عضوية #${st.membership_number} • ${st.age} سنة • ${st.phone}`),
         mk('p', 'text-sm text-slate-400 mb-4', `ولي الأمر: ${st.parent_name} • ${st.parent_phone}`));
+
+    if (st.account_locked) card.append(mk('p', 'text-sm text-red-400 font-bold mb-3', '🔒 الحساب مقفول: الطالب مش بيقدر يدخل الموقع.'));
+    card.append(studentPhotoSection(st));
 
     // الاشتراكات
     card.append(mk('h4', 'font-bold mt-2 mb-2', 'الاشتراكات'));
@@ -184,12 +189,192 @@ function openStudent(st) {
         out.replaceChildren(box);
     };
     card.append(field('الباقة', sel), field('صلاحية الكود', dur.node), go, out);
+    const rb = mk('button', 'flex-1 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'إعادة تعيين كلمة السر');
+    rb.onclick = () => resetPassword('student', st);
+    const pb = mk('button', 'flex-1 py-2 rounded-xl border border-sky-600 text-sky-300 text-sm hover:bg-sky-900/30', 'تغيير رقم الهاتف');
+    pb.onclick = () => changePhone(st, () => { close(); load().then(() => { const f = students.find(x => x.id === st.id); if (f) openStudent(f); }); });
+    const accRow = mk('div', 'flex gap-2 mt-5'); accRow.append(rb, pb);
+    card.append(accRow);
+    const lk = mk('button', 'w-full mt-2 py-2 rounded-xl border text-sm ' + (st.account_locked
+        ? 'border-green-600 text-green-300 hover:bg-green-900/30' : 'border-red-600 text-red-300 hover:bg-red-900/30'),
+        st.account_locked ? 'فتح حساب الطالب' : 'قفل حساب الطالب (منع الدخول)');
+    lk.onclick = () => setStudentLock(st, !st.account_locked, () => { close(); load().then(() => { const f = students.find(x => x.id === st.id); if (f) openStudent(f); }); });
+    card.append(lk);
     if (myRole === 'founder') {
         const hb = mk('button', 'w-full mt-5 py-2 rounded-xl border border-slate-600 text-slate-300 text-sm hover:bg-slate-700', 'إخفاء هذا الطالب (يظهر لك أنت بس)');
         hb.onclick = () => hide('student', st.id, st.name, async () => { close(); await load(); });
         card.append(hb);
     }
     wrap.append(card); document.body.append(wrap);
+}
+
+// ---------- إعادة تعيين كلمة السر (طالب / موظف) ----------
+async function resetPassword(kind, target) {
+    const who = kind === 'student' ? 'الطالب' : 'الموظف';
+    if (!confirm(`إعادة تعيين كلمة سر ${who} "${target.name}"؟\nكلمة السر الحالية هتتبطل فوراً، وهتظهر لك كلمة جديدة مرة واحدة بس.`)) return;
+    const { data, error } = await db.functions.invoke('reset-password', { body: { kind, id: target.id } });
+    if (error || !data || !data.password) {
+        console.error('reset-password error:', error);
+        let msg = 'تعذر إعادة تعيين كلمة السر.';
+        try { msg = (await error.context.json()).error || msg; } catch (_) {}
+        return alert(msg);
+    }
+    showNewPassword(kind, target, data.password);
+}
+
+function showNewPassword(kind, target, password) {
+    const wrap = mk('div', 'fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4');
+    const card = mk('div', 'pop w-full max-w-md bg-slate-800 border border-green-700 rounded-3xl p-6 text-center');
+    const pw = Object.assign(mk('p', 'text-2xl font-black tracking-wider my-4 select-all', password), { dir: 'ltr' });
+    const copy = mk('button', 'px-4 py-2 rounded-lg border border-slate-600 text-sm hover:bg-slate-700', 'نسخ');
+    copy.onclick = () => navigator.clipboard.writeText(password).then(() => { copy.textContent = 'تم النسخ'; });
+    const row = mk('div', 'flex gap-2 justify-center mb-4'); row.append(copy);
+    if (kind === 'student' && target.phone) {
+        const msg = `أهلاً ${target.name}، تم تعيين كلمة سر جديدة لحسابك على موقع الأكاديمية:\n${password}\nادخل برقم هاتفك وكلمة السر دي.`;
+        row.append(Object.assign(mk('a', 'px-4 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-sm font-bold', 'إرسال على واتساب'),
+            { href: `https://wa.me/20${target.phone.slice(1)}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }));
+    }
+    const done = mk('button', 'btn-coral w-full py-2.5', 'تم');
+    done.onclick = () => wrap.remove();
+    card.append(mk('h3', 'text-lg font-black text-green-400', 'تم تعيين كلمة سر جديدة'),
+        mk('p', 'text-sm text-slate-400', target.name), pw, row,
+        mk('p', 'text-xs text-yellow-300 mb-4', 'الكلمة دي مش هتظهر تاني. سلّمها للشخص دلوقتي.'), done);
+    wrap.append(card); document.body.append(wrap);
+}
+
+// ---------- تغيير رقم هاتف الطالب ----------
+const normPhone = v => String(v || '')
+    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .replace(/\D/g, '');
+
+function changePhone(st, onDone) {
+    const wrap = mk('div', 'fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4');
+    const card = mk('div', 'pop w-full max-w-md bg-slate-800 border border-slate-700 rounded-3xl p-6');
+    const input = Object.assign(mk('input', 'w-full bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500'),
+        { type: 'text', dir: 'ltr', inputMode: 'numeric', maxLength: 11, placeholder: '01xxxxxxxxx' });
+    input.addEventListener('input', () => { input.value = normPhone(input.value).slice(0, 11); });
+    const err = mk('p', 'hidden text-sm text-red-400 mt-2');
+    const go = mk('button', 'btn-coral flex-1 py-2.5 disabled:opacity-60', 'تغيير الرقم');
+    const cancel = mk('button', 'flex-1 py-2.5 rounded-xl border border-slate-600 hover:bg-slate-700', 'إلغاء');
+    cancel.onclick = () => wrap.remove();
+    const row = mk('div', 'flex gap-2 mt-4'); row.append(go, cancel);
+    card.append(mk('h3', 'text-lg font-black mb-1', 'تغيير رقم هاتف الطالب'),
+        mk('p', 'text-sm text-slate-400 mb-4', `${st.name} • الرقم الحالي: ${st.phone}`), input, err, row);
+
+    go.onclick = async () => {
+        const phone = input.value;
+        err.classList.add('hidden');
+        if (!/^(010|011|012|015)\d{8}$/.test(phone)) { err.textContent = 'رقم الهاتف غير صحيح.'; return err.classList.remove('hidden'); }
+        if (!confirm(`تغيير رقم ${st.name} إلى ${phone}؟\nالطالب هيدخل بالرقم الجديد وبنفس كلمة سره.`)) return;
+        go.disabled = true;
+        const { error } = await db.functions.invoke('change-student-phone', { body: { id: st.id, phone } });
+        go.disabled = false;
+        if (error) {
+            console.error('change-student-phone error:', error);
+            let msg = 'تعذر تغيير الرقم.';
+            try { msg = (await error.context.json()).error || msg; } catch (_) {}
+            err.textContent = msg; return err.classList.remove('hidden');
+        }
+        const done = mk('button', 'btn-coral w-full py-2.5', 'تم');
+        done.onclick = () => { wrap.remove(); onDone(); };
+        card.replaceChildren(mk('h3', 'text-lg font-black text-green-400 mb-2', 'تم تغيير الرقم'),
+            mk('p', 'text-sm text-slate-300 mb-4', `الطالب هيدخل من دلوقتي برقم ${phone} وبنفس كلمة سره القديمة. بلّغه بالرقم الجديد.`), done);
+    };
+    wrap.append(card); document.body.append(wrap); input.focus();
+}
+
+// ---------- صورة الطالب (تخزين خاص + روابط مؤقتة) ----------
+const PHOTO_BUCKET = 'student-photos';
+const photoPath = id => `${id}/photo.jpg`;
+
+async function toSquareJpeg(file, size = 400) {
+    if (!file || !/^image\//.test(file.type)) throw new Error('not_image');
+    if (file.size > 15 * 1024 * 1024) throw new Error('too_big');
+    const url = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((res, rej) => {
+            const i = new Image();
+            i.onload = () => res(i);
+            i.onerror = () => rej(new Error('bad_image'));
+            i.src = url;
+        });
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        if (!side) throw new Error('bad_image');
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+        return await new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('encode_failed')), 'image/jpeg', 0.85));
+    } finally { URL.revokeObjectURL(url); }
+}
+function photoErrorText(err) {
+    const m = String((err && err.message) || '');
+    if (m === 'not_image') return 'اختار ملف صورة (JPG أو PNG).';
+    if (m === 'too_big') return 'الصورة كبيرة قوي. اختار صورة أصغر.';
+    if (m === 'bad_image') return 'الصورة دي مش مدعومة. جرّب صورة JPG أو PNG.';
+    return 'تعذر رفع الصورة. حاول مرة تانية.';
+}
+
+function studentPhotoSection(st) {
+    const box = mk('div', 'flex items-center gap-4 mb-4');
+    const img = Object.assign(mk('img', 'hidden w-20 h-20 rounded-full object-cover border border-slate-600'), { alt: '' });
+    const ph = mk('div', 'w-20 h-20 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center text-3xl', '👤');
+    const input = Object.assign(mk('input', 'hidden'), { type: 'file', accept: 'image/*' });
+    const up = mk('button', 'px-3 py-1.5 rounded-lg border border-sky-600 text-sky-300 text-xs hover:bg-sky-900/30 disabled:opacity-60', 'رفع / تغيير الصورة');
+    const rm = mk('button', 'hidden px-3 py-1.5 rounded-lg border border-red-600 text-red-300 text-xs hover:bg-red-900/30', 'حذف الصورة');
+    const msg = mk('p', 'text-xs mt-2 hidden');
+    const side = mk('div'), btns = mk('div', 'flex gap-2'); btns.append(up, rm);
+    side.append(btns, msg, mk('p', 'text-xs text-slate-500 mt-2', 'ارفع الصورة بعد التأكد من موافقة ولي الأمر.'));
+    box.append(img, ph, side, input);
+    const say = (text, ok) => { msg.textContent = text; msg.className = 'text-xs mt-2 ' + (ok ? 'text-green-400' : 'text-red-400'); };
+
+    async function show() {
+        const { data, error } = await db.storage.from(PHOTO_BUCKET).createSignedUrl(photoPath(st.id), 300);
+        const has = !error && !!(data && data.signedUrl);
+        img.classList.toggle('hidden', !has); ph.classList.toggle('hidden', has); rm.classList.toggle('hidden', !has);
+        if (has) img.src = data.signedUrl;
+    }
+    up.onclick = () => input.click();
+    input.onchange = async () => {
+        const file = input.files[0]; input.value = '';
+        if (!file) return;
+        up.disabled = true; say('جاري رفع الصورة...', true);
+        try {
+            const blob = await toSquareJpeg(file);
+            const { error } = await db.storage.from(PHOTO_BUCKET).upload(photoPath(st.id), blob, { contentType: 'image/jpeg', upsert: true });
+            if (error) throw error;
+            say('تم حفظ الصورة.', true); await show();
+        } catch (err) {
+            console.error('photo upload error:', err);
+            say(photoErrorText(err), false);
+        } finally { up.disabled = false; }
+    };
+    rm.onclick = async () => {
+        if (!confirm('حذف صورة الطالب؟')) return;
+        const { error } = await db.storage.from(PHOTO_BUCKET).remove([photoPath(st.id)]);
+        if (error) { console.error('photo remove error:', error); return say('تعذر حذف الصورة.', false); }
+        say('تم حذف الصورة.', true); show();
+    };
+    show();
+    return box;
+}
+
+// ---------- قفل / فتح حساب الطالب ----------
+async function setStudentLock(st, locked, onDone) {
+    const q = locked
+        ? `قفل حساب "${st.name}"؟\nمش هيقدر يدخل الموقع لحد ما تفتحه. (لو كان داخل دلوقتي ممكن يفضل شغال لحد ساعة تقريباً.)`
+        : `فتح حساب "${st.name}"؟`;
+    if (!confirm(q)) return;
+    const { error } = await db.functions.invoke('set-student-lock', { body: { id: st.id, locked } });
+    if (error) {
+        console.error('set-student-lock error:', error);
+        let msg = 'تعذر تنفيذ العملية.';
+        try { msg = (await error.context.json()).error || msg; } catch (_) {}
+        return alert(msg);
+    }
+    onDone();
 }
 
 // ---------- عين إظهار/إخفاء كلمة السر ----------

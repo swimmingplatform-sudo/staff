@@ -32,6 +32,7 @@ function buildStaffForm() {
         const { error } = await db.functions.invoke('create-staff', { body: { email: email.value, password: pass.value, name: name.value, role: role.value } });
         go.disabled = false;
         if (error) {
+            console.error('create-staff error:', error);
             let msg = 'تعذر إنشاء الحساب.';
             try { msg = (await error.context.json()).error || msg; } catch (_) {}
             return out.replaceChildren(mk('p', 'text-sm text-red-400', msg));
@@ -64,6 +65,8 @@ function staffRow(s, me) {
         if (error) { console.error(error); return alert('تعذر التنفيذ (صلاحية؟).'); }
         loadStaff();
     }));
+    if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role))
+        act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)));
     if (myRole === 'founder' && s.id !== me) act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
     tr.append(mk('td', 'p-3 font-semibold', s.name), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
         Object.assign(mk('td', 'p-3 text-slate-400', s.email || '-'), { dir: 'ltr' }),

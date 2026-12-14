@@ -42,7 +42,7 @@
             </div>
         </header>
         <main class="max-w-7xl mx-auto px-4 py-8">
-            <div class="flex gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button></div>
+            <div class="flex gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button><button id="tabAudit" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">السجل</button></div>
             <div id="studentsView">
             <div id="stats" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8"></div>
             <input id="search" placeholder="ابحث بالاسم أو الهاتف أو رقم العضوية..." class="w-full mb-4 bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
@@ -80,6 +80,16 @@
                 </div>
             </div>
             <div id="hiddenView" class="hidden"><p class="text-sm text-slate-400 mb-4">اللي هنا مخفي عن كل الموظفين غيرك، ويقدر يستخدم حسابه عادي.</p><div id="hiddenList"></div></div>
+            <div id="auditView" class="hidden">
+                <div id="auditToolbar" class="flex flex-wrap gap-2 mb-4"></div>
+                <div class="overflow-x-auto rounded-2xl border border-slate-700">
+                    <table class="w-full text-sm text-right">
+                        <thead class="bg-slate-800 text-slate-400"><tr><th class="p-3">الوقت</th><th class="p-3">المنفّذ</th><th class="p-3">العملية</th><th class="p-3">الهدف</th><th class="p-3">التفاصيل</th></tr></thead>
+                        <tbody id="auditRows" class="divide-y divide-slate-800"></tbody>
+                    </table>
+                </div>
+                <div class="text-center mt-4"><button id="auditMore" class="hidden px-5 py-2 rounded-xl border border-slate-600 text-sm hover:bg-slate-700 disabled:opacity-60">تحميل المزيد</button></div>
+            </div>
         </main>
     </section>
 
@@ -87,5 +97,6 @@
     <script src="admin.js"></script>
     <script src="codes.js"></script>
     <script src="staff.js"></script>
+    <script src="audit.js"></script>
 </body>
 </html>
