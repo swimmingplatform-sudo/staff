@@ -27,7 +27,7 @@
             <label class="block text-sm text-slate-300 mb-1">البريد الإلكتروني</label>
             <input id="email" type="email" dir="ltr" required class="w-full mb-4 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
             <label class="block text-sm text-slate-300 mb-1">كلمة السر</label>
-            <input id="password" type="password" dir="ltr" required class="w-full bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <input id="password" type="password" dir="ltr" required class="w-full mb-4 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
             <div id="captchaBox" class="mb-4 flex justify-center"></div>
             <p id="loginErr" class="hidden text-sm text-red-400 mb-3"></p>
             <button class="btn-coral w-full py-3 disabled:opacity-60">دخول</button>
@@ -136,6 +136,7 @@
 
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+    <script src="mfa.js"></script>
     <script src="admin.js"></script>
     <script src="codes.js"></script>
     <script src="staff.js"></script>

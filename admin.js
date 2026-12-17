@@ -3,12 +3,12 @@
 // ==========================================================
 const SUPABASE_URL = 'https://rtoxvtyixqmgsyjqwiqf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_LJeF9wcjvYQMMGVIOIJjSQ_2nDjZ5zX'; // مفتاح عام فقط. لا تحط service_role هنا أبداً
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'swim-admin-auth' } });   // مفتاح جلسة خاص بموقع الإدارة
 
 // ---------- الحماية من البوتات (Cloudflare Turnstile) ----------
 // حط هنا الـ Site Key من Cloudflare (مفتاح عام، مش سر). فاضي = الحماية مقفولة في الصفحة دي.
 // الـ Secret Key مكانه Supabase بس: Authentication > Attack Protection. متحطوش هنا ولا تبعتوه لحد.
-const TURNSTILE_SITE_KEY = '0x4AAAAAAGzxig4APOxq5cPK';
+const TURNSTILE_SITE_KEY = '';
 const CAPTCHA_ON = !!TURNSTILE_SITE_KEY;
 let captchaWidget = null;
 function initCaptcha(id) {
@@ -51,10 +51,43 @@ $('loginForm').addEventListener('submit', async e => {
         resetCaptcha();
         return loginError(error.status === 429 ? 'محاولات كتير. استنى شوية.' : isCaptchaError(error) ? CAPTCHA_MSG : 'البريد أو كلمة السر غير صحيحة.');
     }
+    try { await db.auth.signOut({ scope: 'others' }); } catch (_) { /* مش مهم */ }   // أي جلسة تانية للحساب بتتقفل
     boot();
 });
 function loginError(msg) { $('loginErr').textContent = msg; $('loginErr').classList.remove('hidden'); }
-$('logoutBtn').onclick = async () => { await db.auth.signOut(); location.reload(); };
+$('logoutBtn').onclick = async () => { window.__loggingOut = true; await db.auth.signOut(); location.reload(); };
+// ---------- حساب واحد = جهاز واحد: لو الحساب اتفتح من مكان تاني، هنا بيتسجّل خروج لوحده ----------
+// عند الدخول بنقفل كل الجلسات التانية (signOut scope=others)، وهنا بنسأل السيرفر كل 20 ثانية لو جلستنا لسه شغّالة.
+let sessionWatchTimer = null;
+function startSessionWatch(viewId) {
+    if (sessionWatchTimer) return;
+    const visible = () => !$(viewId).classList.contains('hidden');
+    const kicked = async () => {
+        if (!visible() || window.__loggingOut) return;
+        clearInterval(sessionWatchTimer);
+        try { sessionStorage.setItem('kickedMsg', '1'); } catch (_) {}
+        try { await db.auth.signOut({ scope: 'local' }); } catch (_) {}
+        location.reload();
+    };
+    const check = async () => {
+        if (!visible() || window.__loggingOut) return;
+        const { data, error } = await db.rpc('my_session_alive');
+        if (!error) { if (data === false) kicked(); return; }
+        // الدالة مش موجودة (step20 ما اتنفذش) أو مشكلة شبكة: نتأكد من الجلسة نفسها
+        const { error: uErr } = await db.auth.getUser();
+        if (uErr && uErr.name !== 'AuthRetryableFetchError' && [400, 401, 403].includes(uErr.status)) kicked();
+    };
+    sessionWatchTimer = setInterval(check, 20000);
+    setTimeout(check, 3000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    window.addEventListener('focus', check);
+    db.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') kicked(); });
+}
+if (sessionStorage.getItem('kickedMsg')) {
+    sessionStorage.removeItem('kickedMsg');
+    loginError('اتسجّل خروجك لأن حسابك اتفتح من جهاز تاني.');
+}
+
 
 async function boot() {
     const { data: { session } } = await db.auth.getSession();
@@ -77,10 +110,17 @@ async function boot() {
         return loginError('حساب الاستقبال بيدخل من موقع مسح الـ QR، مش من الإدارة.');
     }
     // كلمة سر مؤقتة: لازم يغيّرها قبل أي حاجة تانية (الشاشة دي بتظهر بس للحسابات المؤقتة)
-    const { data: mustChange } = await db.rpc('my_must_change_password');
+    // التحقق بخطوتين (TOTP): إجباري للإدارة (مؤسس / نائب / مشرف عام)، واختياري للمدرب لحد ما يفعّله
+    if (!(await mfaGate({ required: MFA_ROLES_REQUIRED.includes(staff.role) }))) {
+        await db.auth.signOut();
+        return loginError('تعذر إكمال التحقق بخطوتين. حاول تدخل تاني.');
+    }
+    const { data: mustChange, error: mcErr } = await db.rpc('my_must_change_password');
+    if (mcErr) console.error('my_must_change_password error (step14 اتنفذ؟):', mcErr);
     if (mustChange === true) { await forcePasswordChange(); }
     $('loginView').classList.add('hidden');
     $('dashView').classList.remove('hidden');
+    startSessionWatch('dashView');
     myRole = staff.role;
     $('who').textContent = `${staff.name} (${ROLE_AR[staff.role] || staff.role})`;
     if (staff.role === 'coach') {                      // المدرب: واجهة الحضور بس (من غير تبويبات الإدارة)
@@ -105,8 +145,8 @@ function eyeWrap(input, margin) {
     const wrap = mk('div', 'relative ' + (margin || ''));
     if (input.parentNode) input.parentNode.insertBefore(wrap, input);
     wrap.append(input);
-    input.classList.add('pr-11');
-    const b = Object.assign(mk('button', 'absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-white'), { type: 'button' });
+    input.classList.add('pl-12');
+    const b = Object.assign(mk('button', 'absolute inset-y-0 left-0 px-4 text-slate-400 hover:text-sky-400 transition'), { type: 'button' });
     b.setAttribute('aria-label', 'إظهار كلمة السر');
     b.innerHTML = EYE_ON;
     b.onclick = () => {
@@ -119,7 +159,6 @@ function eyeWrap(input, margin) {
     return wrap;
 }
 
-eyeWrap($('password'), 'mb-4');
 initCaptcha('captchaBox');                // عين كلمة السر في شاشة الدخول
 
 // ---------- تغيير كلمة السر الإجباري (أول دخول بكلمة مؤقتة) ----------
@@ -379,10 +418,10 @@ async function resetPassword(kind, target) {
         try { msg = (await error.context.json()).error || msg; } catch (_) {}
         return alert(msg);
     }
-    showNewPassword(kind, target, data.password);
+    showNewPassword(kind, target, data.password, data.temporary);
 }
 
-function showNewPassword(kind, target, password) {
+function showNewPassword(kind, target, password, temporary) {
     const wrap = mk('div', 'fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4');
     const card = mk('div', 'pop w-full max-w-md bg-slate-800 border border-green-700 rounded-3xl p-6 text-center');
     const pw = Object.assign(mk('p', 'text-2xl font-black tracking-wider my-4 select-all', password), { dir: 'ltr' });
@@ -390,7 +429,7 @@ function showNewPassword(kind, target, password) {
     copy.onclick = () => navigator.clipboard.writeText(password).then(() => { copy.textContent = 'تم النسخ'; });
     const row = mk('div', 'flex gap-2 justify-center mb-4'); row.append(copy);
     if (kind === 'student' && target.phone) {
-        const msg = `أهلاً ${target.name}، تم تعيين كلمة سر جديدة لحسابك على موقع الأكاديمية:\n${password}\nادخل برقم هاتفك وكلمة السر دي.`;
+        const msg = `أهلاً ${target.name}، تم تعيين كلمة سر جديدة لحسابك على موقع الأكاديمية:\n${password}\nادخل برقم هاتفك وكلمة السر دي، وهتختار كلمة سر جديدة خاصة بيك أول ما تدخل.`;
         row.append(Object.assign(mk('a', 'px-4 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-sm font-bold', 'إرسال على واتساب'),
             { href: `https://wa.me/20${target.phone.slice(1)}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }));
     }
@@ -398,6 +437,9 @@ function showNewPassword(kind, target, password) {
     done.onclick = () => wrap.remove();
     card.append(mk('h3', 'text-lg font-black text-green-400', 'تم تعيين كلمة سر جديدة'),
         mk('p', 'text-sm text-slate-400', target.name), pw, row,
+        ...([temporary === true
+            ? mk('p', 'text-xs text-green-300 mb-2', 'الكلمة دي مؤقتة: هيطلب منه يختار كلمة سر جديدة أول ما يدخل.')
+            : mk('p', 'text-xs text-red-300 mb-2', 'تنبيه: الإجبار على تغيير الكلمة مش متفعّل. شغّل step14.sql و step21.sql وانشر نسخة reset-password الجديدة على Supabase.')]),
         mk('p', 'text-xs text-yellow-300 mb-4', 'الكلمة دي مش هتظهر تاني. سلّمها للشخص دلوقتي.'), done);
     wrap.append(card); document.body.append(wrap);
 }

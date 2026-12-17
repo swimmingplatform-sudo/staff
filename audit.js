@@ -7,7 +7,7 @@ const ACTION_AR = {
     lock_student: 'قفل حساب طالب', unlock_student: 'فتح حساب طالب',
     create_type: 'إنشاء باقة', update_type: 'تعديل باقة', set_type_active: 'تفعيل/إيقاف باقة',
     create_group: 'إنشاء مجموعة', update_group: 'تعديل مجموعة', group_add_member: 'إضافة طالب لمجموعة',
-    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل',
+    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين',
 };
 const AUDIT_PAGE = 100;
 let auditRows = [], auditHasMore = false;
@@ -36,6 +36,7 @@ function detailText(r) {
         case 'set_type_active': return d.active ? 'تفعيل' : 'إيقاف';
         case 'create_group': case 'update_group': return d.active === false ? 'موقوفة' : 'نشطة';
         case 'group_add_member': case 'group_remove_member': case 'attendance_undo': return d.student_name || '';
+        case 'reset_mfa': return d.removed ? 'اتمسح التطبيق المربوط' : 'مكانش مفعّل';
         case 'audit_cleared': return `${d.deleted} سجل` + (d.older_than_days ? ` • أقدم من ${d.older_than_days} يوم` : ' • كل السجل');
         case 'attendance_fix': return `${d.student_name || ''} • ${fmt(d.date)} • ${d.present ? 'تسجيل حضور' : 'إلغاء حضور'}`;
         default: return Object.keys(d).length ? JSON.stringify(d) : '';

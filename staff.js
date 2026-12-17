@@ -74,7 +74,8 @@ function staffRow(s, me) {
         loadStaff();
     }));
     if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role))
-        act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)));
+        act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
+            btn('إعادة ضبط 2FA', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => resetMfa(s)));
     if (myRole === 'founder' && s.id !== me) act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
     tr.append(mk('td', 'p-3 font-semibold', s.name), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
         Object.assign(mk('td', 'p-3 text-slate-400', s.email || '-'), { dir: 'ltr' }),
@@ -188,3 +189,12 @@ async function loadScanners() {
     }));
 }
 window.loadScanners = loadScanners;
+
+
+// إعادة ضبط التحقق بخطوتين لموظف (لو ضاع تليفونه): بيتمسح التطبيق المربوط وهو يربط واحد جديد أول ما يدخل
+async function resetMfa(s) {
+    if (!confirm(`إعادة ضبط التحقق بخطوتين لـ "${s.name}"؟\nهيتمسح التطبيق المربوط بحسابه، وهيربط تطبيق جديد أول ما يدخل.`)) return;
+    const { data, error } = await db.rpc('admin_reset_mfa', { p_id: s.id });
+    if (error) { console.error('reset mfa error:', error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+    alert(data > 0 ? 'تم. هيربط التطبيق من جديد عند دخوله.' : 'الموظف ده ماكانش مفعّل التحقق بخطوتين.');
+}
