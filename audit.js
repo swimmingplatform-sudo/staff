@@ -5,6 +5,9 @@ const ACTION_AR = {
     create_staff: 'إنشاء موظف', set_staff_active: 'تفعيل/إيقاف موظف', set_hidden: 'إخفاء/إظهار',
     reset_password: 'إعادة تعيين كلمة سر', change_student_phone: 'تغيير رقم هاتف طالب',
     lock_student: 'قفل حساب طالب', unlock_student: 'فتح حساب طالب',
+    create_type: 'إنشاء باقة', update_type: 'تعديل باقة', set_type_active: 'تفعيل/إيقاف باقة',
+    create_group: 'إنشاء مجموعة', update_group: 'تعديل مجموعة', group_add_member: 'إضافة طالب لمجموعة',
+    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل',
 };
 const AUDIT_PAGE = 100;
 let auditRows = [], auditHasMore = false;
@@ -12,24 +15,66 @@ let auditSearch, auditAction;
 
 const actionLabel = a => ACTION_AR[a] || a;
 const statusLabel = s => (STATUS[s] && STATUS[s][0]) || s || '-';
-const targetOf = r => r.target_name || (r.entity_id ? String(r.entity_id).slice(0, 8) : '');
+const targetOf = r => r.target_name || (r.entity === 'subscription_types' && r.detail && r.detail.name) || (r.entity === 'group' && r.detail && (r.detail.group_name || r.detail.name)) || (r.entity_id ? String(r.entity_id).slice(0, 8) : '');
 function detailText(r) {
     const d = r.detail || {};
     switch (r.action) {
         case 'set_subscription_status': return `${statusLabel(d.from)} ← ${statusLabel(d.to)}`;
         case 'set_hidden': return d.hidden ? 'إخفاء' : 'إظهار';
         case 'set_staff_active': return d.active ? 'تفعيل' : 'إيقاف';
-        case 'create_staff': return ROLE_AR[d.role] || d.role || '';
+        case 'create_staff': return (ROLE_AR[d.role] || d.role || '') + (d.temporary ? ' • كلمة مؤقتة' : '');
         case 'change_student_phone': return `${d.old} ← ${d.new}`;
+        case 'create_type': return `${d.price} ج.م • ${d.duration_days} يوم • ${d.sessions} حصة`;
+        case 'update_type': {
+            const b = d.before || {}, parts = [];
+            if (Number(b.price) !== Number(d.price)) parts.push(`السعر ${b.price} ← ${d.price}`);
+            if (b.duration_days !== d.duration_days) parts.push(`المدة ${b.duration_days} ← ${d.duration_days}`);
+            if (b.sessions !== d.sessions) parts.push(`الحصص ${b.sessions} ← ${d.sessions}`);
+            if (b.name !== d.name) parts.push(`الاسم ${b.name} ← ${d.name}`);
+            return parts.join(' • ') || 'بدون تغيير في السعر أو المدة أو الحصص';
+        }
+        case 'set_type_active': return d.active ? 'تفعيل' : 'إيقاف';
+        case 'create_group': case 'update_group': return d.active === false ? 'موقوفة' : 'نشطة';
+        case 'group_add_member': case 'group_remove_member': case 'attendance_undo': return d.student_name || '';
+        case 'audit_cleared': return `${d.deleted} سجل` + (d.older_than_days ? ` • أقدم من ${d.older_than_days} يوم` : ' • كل السجل');
+        case 'attendance_fix': return `${d.student_name || ''} • ${fmt(d.date)} • ${d.present ? 'تسجيل حضور' : 'إلغاء حضور'}`;
         default: return Object.keys(d).length ? JSON.stringify(d) : '';
     }
 }
 
+// مسح السجل (مؤسس ونائب). المسح نفسه بيتسجّل في السجل.
+function buildAuditClear() {
+    const sel = mk('select', INPUT + ' sm:max-w-xs');
+    [['30', 'أقدم من 30 يوم'], ['90', 'أقدم من 90 يوم'], ['365', 'أقدم من سنة'], ['all', 'كل السجل']]
+        .forEach(([v, t]) => sel.append(Object.assign(mk('option', '', t), { value: v })));
+    const btn = mk('button', 'px-4 py-2.5 rounded-xl border border-red-600 text-red-300 text-sm hover:bg-red-900/30 disabled:opacity-60', 'مسح السجل');
+    btn.onclick = async () => {
+        const all = sel.value === 'all';
+        if (!confirm(all ? 'مسح كل سجل العمليات نهائياً؟ مفيش رجوع.' : `مسح السجلات الأقدم من ${sel.value} يوم نهائياً؟`)) return;
+        if (all && !confirm('تأكيد أخير: كل السجل هيتمسح.')) return;
+        btn.disabled = true;
+        const { data, error } = await db.rpc('admin_clear_audit_logs', { p_older_than_days: all ? null : Number(sel.value) });
+        btn.disabled = false;
+        if (error) { console.error('clear audit error:', error); return alert('تعذر مسح السجل.'); }
+        alert(`تم مسح ${data} سجل.`);
+        if (myRole === 'founder') fetchAudit(false);
+    };
+    const box = mk('div', 'flex flex-wrap gap-2 items-center'); box.append(sel, btn);
+    return box;
+}
+
 window.initAudit = function () {
-    if (myRole !== 'founder') return;
+    if (!['founder', 'deputy'].includes(myRole)) return;
     $('tabAudit').dataset.on = '1';
     $('tabAudit').classList.remove('hidden');
     $('tabAudit').onclick = () => showTab('a');
+    if (myRole === 'deputy') {                       // النائب: المسح بس، قراءة السجل للمؤسس (step9)
+        window.loadAudit = () => {};
+        $('auditView').replaceChildren(
+            mk('p', 'text-sm text-slate-400 mb-4', 'قراءة السجل للمؤسس فقط. تقدر تمسح السجلات القديمة من هنا، والمسح بيتسجّل باسمك.'),
+            buildAuditClear());
+        return;
+    }
 
     auditSearch = Object.assign(mk('input', INPUT + ' sm:max-w-xs'), { type: 'search', placeholder: 'بحث بالمنفّذ أو الهدف أو التفاصيل...' });
     auditAction = mk('select', INPUT + ' sm:max-w-xs');
@@ -37,7 +82,7 @@ window.initAudit = function () {
     auditSearch.addEventListener('input', renderAudit);
     auditAction.addEventListener('change', renderAudit);
     exp.onclick = exportAudit;
-    $('auditToolbar').replaceChildren(auditSearch, auditAction, exp,
+    $('auditToolbar').replaceChildren(auditSearch, auditAction, exp, buildAuditClear(),
         mk('p', 'text-xs text-slate-500 self-center', 'البحث والتصدير على السجلات المحمّلة حالياً فقط.'));
     $('auditMore').onclick = () => fetchAudit(true);
 };

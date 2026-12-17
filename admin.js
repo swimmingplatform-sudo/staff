@@ -5,6 +5,29 @@ const SUPABASE_URL = 'https://rtoxvtyixqmgsyjqwiqf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_LJeF9wcjvYQMMGVIOIJjSQ_2nDjZ5zX'; // مفتاح عام فقط. لا تحط service_role هنا أبداً
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+// ---------- الحماية من البوتات (Cloudflare Turnstile) ----------
+// حط هنا الـ Site Key من Cloudflare (مفتاح عام، مش سر). فاضي = الحماية مقفولة في الصفحة دي.
+// الـ Secret Key مكانه Supabase بس: Authentication > Attack Protection. متحطوش هنا ولا تبعتوه لحد.
+const TURNSTILE_SITE_KEY = '';
+const CAPTCHA_ON = !!TURNSTILE_SITE_KEY;
+let captchaWidget = null;
+function initCaptcha(id) {
+    const box = document.getElementById(id);
+    if (!box || !CAPTCHA_ON) return;
+    const render = () => {
+        if (!window.turnstile || captchaWidget !== null) return;
+        captchaWidget = window.turnstile.render(box, {
+            sitekey: TURNSTILE_SITE_KEY, theme: 'dark', language: 'ar',
+            size: window.innerWidth < 400 ? 'compact' : 'flexible',
+        });
+    };
+    if (window.turnstile) render(); else window.addEventListener('load', render);
+}
+const captchaTokenOrNull = () => (CAPTCHA_ON && captchaWidget !== null && window.turnstile) ? (window.turnstile.getResponse(captchaWidget) || null) : null;
+const resetCaptcha = () => { if (captchaWidget !== null && window.turnstile) window.turnstile.reset(captchaWidget); };   // التوكن بيتستخدم مرة واحدة
+const isCaptchaError = e => /captcha/i.test((e && (e.message || e.code)) || '');
+const CAPTCHA_MSG = 'فشل التحقق الأمني. حدّث الصفحة وحاول تاني.';
+
 const $ = id => document.getElementById(id);
 const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -12,17 +35,22 @@ const fmt = d => d ? new Date(d).toLocaleDateString('en-GB') : '-';
 const STATUS = { active: ['نشط', 'text-green-400'], suspended: ['موقوف', 'text-yellow-400'], cancelled: ['ملغي', 'text-red-400'],
                  expired: ['منتهي', 'text-red-400'], deleted: ['محذوف', 'text-red-400'], new: ['طلب', 'text-sky-400'], review: ['مراجعة', 'text-sky-400'], awaiting_payment: ['انتظار دفع', 'text-yellow-400'] };
 
-let students = [], subs = [], types = [];
+let students = [], types = [];
 let isManager = false, myRole = '', hiddenStudents = [];   // مؤسس أو نائب
 const eff = s => (s.status === 'active' && s.end_date < today()) ? 'expired' : s.status;
 
 // ---------- الدخول ----------
 $('loginForm').addEventListener('submit', async e => {
     e.preventDefault();
+    const captchaToken = captchaTokenOrNull();
+    if (CAPTCHA_ON && !captchaToken) return loginError('أكمل التحقق الأمني الأول.');
     const btn = e.target.querySelector('button:not([type="button"])'); btn.disabled = true;
-    const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+    const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value, options: { captchaToken } });
     btn.disabled = false;
-    if (error) return loginError(error.status === 429 ? 'محاولات كتير. استنى شوية.' : 'البريد أو كلمة السر غير صحيحة.');
+    if (error) {
+        resetCaptcha();
+        return loginError(error.status === 429 ? 'محاولات كتير. استنى شوية.' : isCaptchaError(error) ? CAPTCHA_MSG : 'البريد أو كلمة السر غير صحيحة.');
+    }
     boot();
 });
 function loginError(msg) { $('loginErr').textContent = msg; $('loginErr').classList.remove('hidden'); }
@@ -44,52 +72,157 @@ async function boot() {
         console.warn('Not a staff account:', mail, uid);
         return loginError('هذا الحساب غير مسجّل كموظف.');
     }
+    if (staff.role === 'receptionist') {               // الاستقبال بيدخل موقع المسح بس
+        await db.auth.signOut();
+        return loginError('حساب الاستقبال بيدخل من موقع مسح الـ QR، مش من الإدارة.');
+    }
+    // كلمة سر مؤقتة: لازم يغيّرها قبل أي حاجة تانية (الشاشة دي بتظهر بس للحسابات المؤقتة)
+    const { data: mustChange } = await db.rpc('my_must_change_password');
+    if (mustChange === true) { await forcePasswordChange(); }
     $('loginView').classList.add('hidden');
     $('dashView').classList.remove('hidden');
-    if (staff.role === 'coach') {                      // منصة المدربين لسه مش جاهزة
-        await db.auth.signOut();
-        return loginError('منصة المدربين لسه قيد التجهيز. هتتفعل قريباً.');
-    }
     myRole = staff.role;
-    isManager = true;                                  // مؤسس / نائب / مشرف عام
     $('who').textContent = `${staff.name} (${ROLE_AR[staff.role] || staff.role})`;
+    if (staff.role === 'coach') {                      // المدرب: واجهة الحضور بس (من غير تبويبات الإدارة)
+        isManager = false;
+        if (window.initCoach) initCoach();
+        return;
+    }
+    isManager = true;                                  // مؤسس / نائب / مشرف عام
     await load();
     if (window.initCodes) initCodes();
-    if (window.initAudit) initAudit();      // لازم قبل initStaff (هي اللي بتفتح أول تبويب)
+    if (window.initAudit) initAudit();
+    if (window.initPlans) initPlans();
+    if (window.initGroups) initGroups();
+    if (window.initScan) initScan();          // لازم قبل initStaff (هي اللي بتفتح أول تبويب)
     if (window.initStaff) initStaff();
 }
 
-// ---------- تحميل وعرض ----------
-async function load() {
-    const [s, u, t] = await Promise.all([
-        db.from('students').select('id, membership_number, name, phone, parent_name, parent_phone, age, is_hidden, account_locked').order('membership_number'),
-        db.from('subscriptions').select('id, student_id, status, start_date, end_date, total_sessions, used_sessions, subscription_types(name)').order('created_at', { ascending: false }),
-        db.from('subscription_types').select('id, name, price').eq('is_active', true).order('sort_order')
-    ]);
-    if (s.error || u.error || t.error) { console.error(s.error || u.error || t.error); return alert('تعذر تحميل البيانات.'); }
-    students = s.data.filter(x => !x.is_hidden); hiddenStudents = s.data.filter(x => x.is_hidden);
-    const vis = new Set(students.map(x => x.id));
-    subs = u.data.filter(x => vis.has(x.student_id)); types = t.data;
-    render();
+// ---------- عين إظهار/إخفاء كلمة السر ----------
+const EYE_ON = '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M2.04 12.32a1 1 0 0 1 0-.64C3.42 7.51 7.36 4.5 12 4.5c4.64 0 8.57 3.01 9.96 7.18.07.21.07.43 0 .64C20.58 16.49 16.64 19.5 12 19.5c-4.64 0-8.57-3.01-9.96-7.18Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></svg>';
+const EYE_OFF = '<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.22A10.48 10.48 0 0 0 1.93 12c1.39 4.18 5.33 7.19 9.97 7.19 1.99 0 3.84-.55 5.42-1.51M6.23 6.23A10.45 10.45 0 0 1 12 4.5c4.64 0 8.58 3.01 9.97 7.18a10.5 10.5 0 0 1-4.29 5.45M6.23 6.23 3 3m3.23 3.23 3.65 3.65m7.89 7.89L21 21m-3.23-3.23-3.65-3.65m0 0a3 3 0 1 0-4.24-4.24m4.24 4.24L9.88 9.88"/></svg>';
+function eyeWrap(input, margin) {
+    const wrap = mk('div', 'relative ' + (margin || ''));
+    if (input.parentNode) input.parentNode.insertBefore(wrap, input);
+    wrap.append(input);
+    input.classList.add('pr-11');
+    const b = Object.assign(mk('button', 'absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-white'), { type: 'button' });
+    b.setAttribute('aria-label', 'إظهار كلمة السر');
+    b.innerHTML = EYE_ON;
+    b.onclick = () => {
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        b.innerHTML = show ? EYE_OFF : EYE_ON;
+        b.setAttribute('aria-label', show ? 'إخفاء كلمة السر' : 'إظهار كلمة السر');
+    };
+    wrap.append(b);
+    return wrap;
 }
 
-const liveSubs = id => subs.filter(x => x.student_id === id && x.status === 'active' && x.end_date >= today());
-const mainSub = id => liveSubs(id)[0] || subs.find(x => x.student_id === id);
+eyeWrap($('password'), 'mb-4');
+initCaptcha('captchaBox');                // عين كلمة السر في شاشة الدخول
 
-function render() {
-    const live = subs.filter(x => x.status === 'active' && x.end_date >= today() && x.start_date <= today());
-    const soon = live.filter(x => (new Date(x.end_date) - new Date(today())) / 864e5 <= 7);
-    $('stats').replaceChildren(...[['الطلاب', students.length], ['اشتراكات نشطة', live.length], ['تنتهي خلال 7 أيام', soon.length]].map(([l, n]) => {
+// ---------- تغيير كلمة السر الإجباري (أول دخول بكلمة مؤقتة) ----------
+function forcePasswordChange() {
+    return new Promise(resolve => {
+        const wrap = mk('div', 'fixed inset-0 z-[70] bg-slate-900 flex items-center justify-center p-4');
+        const card = mk('form', 'pop w-full max-w-sm bg-slate-800 border border-slate-700 rounded-3xl p-6 shadow-2xl');
+        const p1 = Object.assign(mk('input', INPUT), { type: 'password', dir: 'ltr', required: true, minLength: 10, autocomplete: 'new-password' });
+        const p2 = Object.assign(mk('input', INPUT), { type: 'password', dir: 'ltr', required: true, minLength: 10, autocomplete: 'new-password' });
+        const err = mk('p', 'hidden text-sm text-red-400 mb-3');
+        const go = mk('button', 'btn-coral w-full py-2.5 disabled:opacity-60', 'حفظ كلمة السر والدخول');
+        const out = mk('button', 'w-full mt-3 text-sm text-slate-400 hover:text-white', 'خروج');
+        out.type = 'button';
+        out.onclick = async () => { await db.auth.signOut(); location.reload(); };
+        card.append(mk('h1', 'text-xl font-black mb-1', 'اختار كلمة سر جديدة'),
+            mk('p', 'text-slate-400 text-sm mb-4', 'الكلمة اللي دخلت بيها مؤقتة. اختار كلمة سر خاصة بيك (10 حروف على الأقل) علشان تكمّل.'),
+            mk('label', 'block text-sm text-slate-300 mb-1', 'كلمة السر الجديدة'), eyeWrap(p1, 'mb-3'),
+            mk('label', 'block text-sm text-slate-300 mb-1', 'أعد كتابتها'), eyeWrap(p2, 'mb-3'), err, go, out);
+        card.addEventListener('submit', async e => {
+            e.preventDefault();
+            err.classList.add('hidden');
+            if (p1.value.length < 10) { err.textContent = 'كلمة السر لازم تكون 10 حروف على الأقل.'; return err.classList.remove('hidden'); }
+            if (p1.value !== p2.value) { err.textContent = 'الكلمتين مش متطابقتين.'; return err.classList.remove('hidden'); }
+            go.disabled = true;
+            const { error } = await db.auth.updateUser({ password: p1.value });
+            if (error) {
+                console.error('update password error:', error);
+                go.disabled = false;
+                err.textContent = 'تعذر تغيير كلمة السر (ممكن تكون ضعيفة أو نفس القديمة). جرّب كلمة تانية.';
+                return err.classList.remove('hidden');
+            }
+            const { error: e2 } = await db.rpc('clear_must_change_password');
+            if (e2) { console.error('clear flag error:', e2); go.disabled = false; err.textContent = 'اتغيّرت كلمة السر لكن تعذر إكمال الدخول. حاول تدخل بالكلمة الجديدة.'; return err.classList.remove('hidden'); }
+            wrap.remove();
+            resolve();
+        });
+        wrap.append(card); document.body.append(wrap);
+        p1.focus();
+    });
+}
+
+// ---------- تحميل وعرض (صفحات وبحث وإحصائيات من السيرفر) ----------
+const PAGE_SIZE = 50;
+const STUDENT_COLS = 'id, membership_number, name, phone, parent_name, parent_phone, age, is_hidden, account_locked';
+let studentPage = 0, studentsTotal = 0, studentsReq = 0, stats = { students: 0, active: 0, soon: 0 };
+const asciiDigits = v => String(v || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+
+// تحديث شامل: الباقات + المخفيين + الإحصائيات + الصفحة الحالية
+async function load() {
+    const [t, h] = await Promise.all([
+        db.from('subscription_types').select('id, name, price').eq('is_active', true).order('sort_order'),
+        myRole === 'founder' ? db.from('students').select('id, membership_number, name').eq('is_hidden', true) : Promise.resolve({ data: [] })
+    ]);
+    if (t.error) { console.error(t.error); return alert('تعذر تحميل البيانات.'); }
+    types = t.data;
+    hiddenStudents = h.error ? [] : h.data;
+    await Promise.all([loadStats(), loadStudents()]);
+}
+
+async function loadStats() {
+    const { data, error } = await db.rpc('admin_stats');
+    if (error) { console.error('stats error:', error); return; }
+    const r = (data && data[0]) || {};
+    stats = { students: Number(r.students_count || 0), active: Number(r.active_subs || 0), soon: Number(r.expiring_soon || 0) };
+    renderStats();
+}
+
+function renderStats() {
+    $('stats').replaceChildren(...[['الطلاب', stats.students], ['اشتراكات نشطة', stats.active], ['تنتهي خلال 7 أيام', stats.soon]].map(([l, n]) => {
         const c = mk('div', 'pop bg-slate-800 border border-slate-700 rounded-2xl p-5');
         c.append(mk('p', 'text-slate-400 text-sm', l), mk('p', 'text-3xl font-black mt-1', String(n)));
         return c;
     }));
+}
 
-    const q = $('search').value.trim().toLowerCase();
-    const list = students.filter(x => !q || [x.name, x.phone, x.parent_phone, String(x.membership_number)].some(v => v.toLowerCase().includes(q)));
-    $('rows').replaceChildren(...list.map(st => {
+async function loadStudents() {
+    const my = ++studentsReq;                                   // نتجاهل أي رد قديم لو المستخدم كمّل كتابة
+    const { data, error } = await db.rpc('admin_students_page',
+        { p_search: asciiDigits($('search').value.trim()), p_limit: PAGE_SIZE, p_offset: studentPage * PAGE_SIZE });
+    if (my !== studentsReq) return;
+    if (error) {
+        console.error('students page error:', error);
+        $('pager').replaceChildren();
+        return $('rows').replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-red-400">تعذر تحميل الطلاب</td>' }));
+    }
+    if (!data.length && studentPage > 0) { studentPage = 0; return loadStudents(); }   // الصفحة اتشالت (بعد حذف مثلاً)
+    students = data;
+    studentsTotal = data.length ? Number(data[0].total_count) : 0;
+    render();
+}
+
+async function reopenStudent(id) {
+    await load();
+    const { data } = await db.from('students').select(STUDENT_COLS).eq('id', id).maybeSingle();
+    if (data) openStudent(data);
+}
+
+function render() {
+    renderStats();
+    $('rows').replaceChildren(...students.map(st => {
         const tr = mk('tr', 'hover:bg-slate-800/60');
-        const sub = mainSub(st.id), [label, cls] = sub ? (STATUS[eff(sub)] || [eff(sub), '']) : ['بدون اشتراك', 'text-slate-500'];
+        const sub = st.sub_status ? { status: st.sub_status, end_date: st.sub_end_date } : null;
+        const [label, cls] = sub ? (STATUS[eff(sub)] || [eff(sub), '']) : ['بدون اشتراك', 'text-slate-500'];
         const subCell = mk('td', 'p-3');
         subCell.append(mk('span', 'font-bold ' + cls, label));
         if (sub && eff(sub) === 'active') subCell.append(mk('span', 'text-slate-400 text-xs mr-2', 'حتى ' + fmt(sub.end_date)));
@@ -100,9 +233,27 @@ function render() {
         tr.append(mk('td', 'p-3 text-slate-400', '#' + st.membership_number), mk('td', 'p-3 font-semibold', (st.account_locked ? '🔒 ' : '') + st.name), mk('td', 'p-3', st.phone), subCell, act);
         return tr;
     }));
-    if (!list.length) $('rows').append(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-slate-500">لا توجد نتائج</td>' }));
+    if (!students.length) $('rows').append(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-slate-500">لا توجد نتائج</td>' }));
+    renderPager();
 }
-$('search').addEventListener('input', render);
+
+function renderPager() {
+    const pages = Math.max(1, Math.ceil(studentsTotal / PAGE_SIZE));
+    const mkB = (t, disabled, fn) => {
+        const b = mk('button', 'px-4 py-2 rounded-xl border border-slate-600 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed', t);
+        b.disabled = disabled; b.onclick = fn; return b;
+    };
+    const nav = mk('div', 'flex gap-2');
+    nav.append(mkB('السابق', studentPage === 0, () => { studentPage--; loadStudents(); }),
+               mkB('التالي', studentPage + 1 >= pages, () => { studentPage++; loadStudents(); }));
+    $('pager').replaceChildren(mk('span', 'text-slate-400', studentsTotal ? `${studentsTotal} طالب • صفحة ${studentPage + 1} من ${pages}` : ''), nav);
+}
+
+let searchTimer;
+$('search').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { studentPage = 0; loadStudents(); }, 300);
+});
 
 // ---------- نافذة الطالب ----------
 function openStudent(st) {
@@ -121,31 +272,40 @@ function openStudent(st) {
     if (st.account_locked) card.append(mk('p', 'text-sm text-red-400 font-bold mb-3', '🔒 الحساب مقفول: الطالب مش بيقدر يدخل الموقع.'));
     card.append(studentPhotoSection(st));
 
-    // الاشتراكات
+    // الاشتراكات (بتتحمّل لهذا الطالب بس)
     card.append(mk('h4', 'font-bold mt-2 mb-2', 'الاشتراكات'));
-    const mine = subs.filter(x => x.student_id === st.id);
-    if (!mine.length) card.append(mk('p', 'text-sm text-slate-500 mb-4', 'لا توجد اشتراكات.'));
-    mine.forEach(s => {
-        const [label, cls] = STATUS[eff(s)] || [eff(s), ''];
-        const row = mk('div', 'flex items-center justify-between gap-2 bg-slate-900 rounded-xl p-3 mb-2 text-sm');
-        const info = mk('div');
-        info.append(mk('p', 'font-semibold', (s.subscription_types && s.subscription_types.name) || ''),
-            mk('p', 'text-xs text-slate-400', `${fmt(s.start_date)} ← ${fmt(s.end_date)} • ${s.total_sessions - s.used_sessions}/${s.total_sessions} حصة`));
-        const side = mk('div', 'flex items-center gap-2');
-        side.append(mk('span', 'font-bold ' + cls, label));
-        [['active', 'تفعيل', s.status === 'suspended'], ['suspended', 'إيقاف', s.status === 'active'], ['cancelled', 'إلغاء', ['active', 'suspended'].includes(s.status)]]
-            .filter(a => a[2] && isManager).forEach(([to, t]) => {
-                const b = mk('button', 'px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700 text-xs', t);
-                b.onclick = async () => {
-                    if (!confirm(`${t} هذا الاشتراك؟`)) return;
-                    const { error } = await db.rpc('admin_set_subscription_status', { p_id: s.id, p_status: to });
-                    if (error) { console.error(error); return alert('تعذر التنفيذ (صلاحية؟).'); }
-                    close(); await load(); openStudent(st);
-                };
-                side.append(b);
-            });
-        row.append(info, side); card.append(row);
-    });
+    const subsBox = mk('div', 'mb-2');
+    subsBox.append(mk('p', 'text-sm text-slate-500', 'جاري التحميل...'));
+    card.append(subsBox);
+    db.from('subscriptions')
+        .select('id, student_id, status, start_date, end_date, total_sessions, used_sessions, subscription_types(name)')
+        .eq('student_id', st.id).order('created_at', { ascending: false })
+        .then(({ data: mine, error: subErr }) => {
+            if (subErr) { console.error(subErr); return subsBox.replaceChildren(mk('p', 'text-sm text-red-400', 'تعذر تحميل الاشتراكات.')); }
+            if (!mine.length) return subsBox.replaceChildren(mk('p', 'text-sm text-slate-500', 'لا توجد اشتراكات.'));
+            subsBox.replaceChildren(...mine.map(s => {
+                const [label, cls] = STATUS[eff(s)] || [eff(s), ''];
+                const row = mk('div', 'flex items-center justify-between gap-2 bg-slate-900 rounded-xl p-3 mb-2 text-sm');
+                const info = mk('div');
+                info.append(mk('p', 'font-semibold', (s.subscription_types && s.subscription_types.name) || ''),
+                    mk('p', 'text-xs text-slate-400', `${fmt(s.start_date)} ← ${fmt(s.end_date)} • ${s.total_sessions - s.used_sessions}/${s.total_sessions} حصة`));
+                const side = mk('div', 'flex items-center gap-2');
+                side.append(mk('span', 'font-bold ' + cls, label));
+                [['active', 'تفعيل', s.status === 'suspended'], ['suspended', 'إيقاف', s.status === 'active'], ['cancelled', 'إلغاء', ['active', 'suspended'].includes(s.status)]]
+                    .filter(a => a[2] && isManager).forEach(([to, t]) => {
+                        const b = mk('button', 'px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700 text-xs', t);
+                        b.onclick = async () => {
+                            if (!confirm(`${t} هذا الاشتراك؟`)) return;
+                            const { error } = await db.rpc('admin_set_subscription_status', { p_id: s.id, p_status: to });
+                            if (error) { console.error(error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+                            close(); await load(); openStudent(st);
+                        };
+                        side.append(b);
+                    });
+                row.append(info, side);
+                return row;
+            }));
+        });
 
     // إضافة مباشرة بدون كود (مؤسس / نائب فقط)
     if (isManager) {
@@ -192,13 +352,13 @@ function openStudent(st) {
     const rb = mk('button', 'flex-1 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'إعادة تعيين كلمة السر');
     rb.onclick = () => resetPassword('student', st);
     const pb = mk('button', 'flex-1 py-2 rounded-xl border border-sky-600 text-sky-300 text-sm hover:bg-sky-900/30', 'تغيير رقم الهاتف');
-    pb.onclick = () => changePhone(st, () => { close(); load().then(() => { const f = students.find(x => x.id === st.id); if (f) openStudent(f); }); });
+    pb.onclick = () => changePhone(st, () => { close(); reopenStudent(st.id); });
     const accRow = mk('div', 'flex gap-2 mt-5'); accRow.append(rb, pb);
     card.append(accRow);
     const lk = mk('button', 'w-full mt-2 py-2 rounded-xl border text-sm ' + (st.account_locked
         ? 'border-green-600 text-green-300 hover:bg-green-900/30' : 'border-red-600 text-red-300 hover:bg-red-900/30'),
         st.account_locked ? 'فتح حساب الطالب' : 'قفل حساب الطالب (منع الدخول)');
-    lk.onclick = () => setStudentLock(st, !st.account_locked, () => { close(); load().then(() => { const f = students.find(x => x.id === st.id); if (f) openStudent(f); }); });
+    lk.onclick = () => setStudentLock(st, !st.account_locked, () => { close(); reopenStudent(st.id); });
     card.append(lk);
     if (myRole === 'founder') {
         const hb = mk('button', 'w-full mt-5 py-2 rounded-xl border border-slate-600 text-slate-300 text-sm hover:bg-slate-700', 'إخفاء هذا الطالب (يظهر لك أنت بس)');

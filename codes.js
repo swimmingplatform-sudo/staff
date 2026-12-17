@@ -1,5 +1,5 @@
 // تبويب الأكواد + أدوات مشتركة مع نافذة الطالب. بيتحمّل بعد admin.js.
-const ROLE_AR = { founder: 'مؤسس', deputy: 'نائب', general_supervisor: 'مشرف عام', coach: 'مدرب' };
+const ROLE_AR = { founder: 'مؤسس', deputy: 'نائب', general_supervisor: 'مشرف عام', coach: 'مدرب', receptionist: 'استقبال' };
 const INPUT = 'w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500';
 const fmtDT = d => new Date(d).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium', hour12: false });
 const durationField = () => {
@@ -31,16 +31,21 @@ window.initCodes = function () {
     $('tabStudents').onclick = () => showTab('s');
     $('tabCodes').onclick = () => showTab('c');
     window.showTab = which => {
-        [['s', 'tabStudents', 'studentsView'], ['c', 'tabCodes', 'codesView'], ['t', 'tabStaff', 'staffView'], ['h', 'tabHidden', 'hiddenView'], ['a', 'tabAudit', 'auditView']].forEach(([k, bt, vw]) => {
+        [['s', 'tabStudents', 'studentsView'], ['c', 'tabCodes', 'codesView'], ['t', 'tabStaff', 'staffView'], ['h', 'tabHidden', 'hiddenView'], ['a', 'tabAudit', 'auditView'], ['p', 'tabPlans', 'plansView'], ['g', 'tabGroups', 'groupsView'], ['q', 'tabScan', 'scanView'], ['m', 'tabScanners', 'scannersView']].forEach(([k, bt, vw]) => {
             if (!$(bt) || !$(vw)) return;
             $(vw).classList.toggle('hidden', which !== k);
             $(bt).className = 'px-5 py-2 rounded-full font-bold transition ' + (which === k ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800') + ($(bt).dataset.gated && !$(bt).dataset.on ? ' hidden' : '');
         });
+        if (which !== 'q' && window.stopScan) stopScan();
+        if (which === 'q' && window.startScan) startScan();
         if (which !== 'c' && window.clearCodesOut) clearCodesOut();
         if (which === 'c') loadCodes();
         if (which === 't' && window.loadStaff) loadStaff();
         if (which === 'h' && window.loadHidden) loadHidden();
+        if (which === 'm' && window.loadScanners) loadScanners();
         if (which === 'a' && window.loadAudit) loadAudit();
+        if (which === 'p' && window.loadPlans) loadPlans();
+        if (which === 'g' && window.loadGroups) loadGroups();
     };
 
     // ---- نموذج توليد أكواد ----

@@ -40,3 +40,16 @@ h1, h2, h3 { font-family: 'Reem Kufi', 'Cairo', sans-serif; letter-spacing: 0; }
   @keyframes stroke { 50% { transform: rotate(-26deg); } }
 }
 @media (prefers-reduced-motion: reduce) { .js .reveal { opacity: 1; transform: none; } }
+
+/* إطار مسح الـ QR */
+.scan-frame { position: relative; }
+.scan-corner { position: absolute; width: 28px; height: 28px; border: 3px solid #43d6d0; border-radius: 6px; pointer-events: none; }
+.scan-corner.tl { top: 10px; left: 10px; border-right: 0; border-bottom: 0; }
+.scan-corner.tr { top: 10px; right: 10px; border-left: 0; border-bottom: 0; }
+.scan-corner.bl { bottom: 10px; left: 10px; border-right: 0; border-top: 0; }
+.scan-corner.br { bottom: 10px; right: 10px; border-left: 0; border-top: 0; }
+.scan-line { position: absolute; left: 12%; right: 12%; top: 12%; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #43d6d0, transparent); box-shadow: 0 0 12px #43d6d0;
+  animation: scanline 2.2s ease-in-out infinite alternate; }
+@keyframes scanline { to { top: 86%; } }
+@media (prefers-reduced-motion: reduce) { .scan-line { animation: none; top: 50%; } }
