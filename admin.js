@@ -92,7 +92,7 @@ if (sessionStorage.getItem('kickedMsg')) {
 async function boot() {
     const { data: { session } } = await db.auth.getSession();
     if (!session) return;
-    const { data: staff, error: stErr } = await db.from('staff').select('name, role').eq('id', session.user.id).maybeSingle();
+    const { data: staff, error: stErr } = await db.from('staff').select('name, role, mfa_required').eq('id', session.user.id).maybeSingle();
     if (stErr || !staff) {
         const uid = session.user.id, mail = session.user.email || '';
         await db.auth.signOut();
@@ -111,7 +111,7 @@ async function boot() {
     }
     // كلمة سر مؤقتة: لازم يغيّرها قبل أي حاجة تانية (الشاشة دي بتظهر بس للحسابات المؤقتة)
     // التحقق بخطوتين (TOTP): إجباري للإدارة (مؤسس / نائب / مشرف عام)، واختياري للمدرب لحد ما يفعّله
-    if (!(await mfaGate({ required: MFA_ROLES_REQUIRED.includes(staff.role) }))) {
+    if (!(await mfaGate({ required: MFA_ROLES_REQUIRED.includes(staff.role) || staff.mfa_required === true }))) {
         await db.auth.signOut();
         return loginError('تعذر إكمال التحقق بخطوتين. حاول تدخل تاني.');
     }
