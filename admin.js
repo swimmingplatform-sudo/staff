@@ -3,12 +3,32 @@
 // ==========================================================
 const SUPABASE_URL = 'https://rtoxvtyixqmgsyjqwiqf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_LJeF9wcjvYQMMGVIOIJjSQ_2nDjZ5zX'; // مفتاح عام فقط. لا تحط service_role هنا أبداً
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'swim-admin-auth' } });   // مفتاح جلسة خاص بموقع الإدارة
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'swim-auth' } });   // نفس المفتاح في المواقع التلاتة: دخول واحد يفتح كل حاجة
+// رقم الهاتف أو الإيميل: الموظف بيدخل بأي واحد فيهم. الرقم بيتحوّل لإيميل داخلي (زي حسابات الطلاب).
+const PHONE_EMAIL_DOMAIN = 'students.swimacademy-app.com';
+const toLoginEmail = v => {
+    const t = String(v || '').trim();
+    if (t.includes('@')) return t.toLowerCase();
+    const d = t.replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\D/g, '');
+    return d + '@' + PHONE_EMAIL_DOMAIN;
+};
+// رابط صفحة "منصاتي" (موقع الطلاب). المواقع التلاتة على نفس الدومين، فالرابط نسبي.
+const PORTAL_URL = '../captain.m.abdelkader/portal.html?stay=1';
+function addPortalLink() {
+    const lo = $('logoutBtn');
+    if (!lo || $('portalLink')) return;
+    const a = Object.assign(document.createElement('a'), { id: 'portalLink', href: PORTAL_URL, textContent: 'المنصات' });
+    a.className = 'text-slate-300 border border-slate-600 px-4 py-1.5 rounded-full text-sm font-bold hover:bg-slate-700';
+    const wrap = document.createElement('div'); wrap.className = 'flex items-center gap-2';
+    lo.parentNode.insertBefore(wrap, lo);
+    wrap.append(a, lo);
+}
+
 
 // ---------- الحماية من البوتات (Cloudflare Turnstile) ----------
 // حط هنا الـ Site Key من Cloudflare (مفتاح عام، مش سر). فاضي = الحماية مقفولة في الصفحة دي.
 // الـ Secret Key مكانه Supabase بس: Authentication > Attack Protection. متحطوش هنا ولا تبعتوه لحد.
-const TURNSTILE_SITE_KEY = '0x4AAAAAAGzxig4APOxq5cPK';
+const TURNSTILE_SITE_KEY = '';
 const CAPTCHA_ON = !!TURNSTILE_SITE_KEY;
 let captchaWidget = null;
 function initCaptcha(id) {
@@ -36,7 +56,8 @@ const STATUS = { active: ['نشط', 'text-green-400'], suspended: ['موقوف',
                  expired: ['منتهي', 'text-red-400'], deleted: ['محذوف', 'text-red-400'], new: ['طلب', 'text-sky-400'], review: ['مراجعة', 'text-sky-400'], awaiting_payment: ['انتظار دفع', 'text-yellow-400'] };
 
 let students = [], types = [];
-let isManager = false, myRole = '', hiddenStudents = [];   // مؤسس أو نائب
+let isManager = false, myRole = '', hiddenStudents = [], myPerms = {};
+const canPerm = k => myPerms[k] !== 'deny';      // لو step25 ما اتنفذش، myPerms فاضي والكل مسموح زي الأول   // مؤسس أو نائب
 const eff = s => (s.status === 'active' && s.end_date < today()) ? 'expired' : s.status;
 
 // ---------- الدخول ----------
@@ -45,7 +66,7 @@ $('loginForm').addEventListener('submit', async e => {
     const captchaToken = captchaTokenOrNull();
     if (CAPTCHA_ON && !captchaToken) return loginError('أكمل التحقق الأمني الأول.');
     const btn = e.target.querySelector('button:not([type="button"])'); btn.disabled = true;
-    const { error } = await db.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value, options: { captchaToken } });
+    const { error } = await db.auth.signInWithPassword({ email: toLoginEmail($('email').value), password: $('password').value, options: { captchaToken } });
     btn.disabled = false;
     if (error) {
         resetCaptcha();
@@ -122,7 +143,9 @@ async function boot() {
     $('dashView').classList.remove('hidden');
     startSessionWatch('dashView');
     myRole = staff.role;
+    { const { data: pm, error: pe } = await db.rpc('my_permissions'); if (pe) console.error('my_permissions error (step25 اتنفذ؟):', pe); else myPerms = pm || {}; }
     $('who').textContent = `${staff.name} (${ROLE_AR[staff.role] || staff.role})`;
+    if (['founder', 'deputy', 'general_supervisor'].includes(staff.role)) addPortalLink();     // عنده أكتر من منصة
     if (staff.role === 'coach') {                      // المدرب: واجهة الحضور بس (من غير تبويبات الإدارة)
         isManager = false;
         if (window.initCoach) initCoach();
@@ -136,6 +159,7 @@ async function boot() {
     if (window.initGroups) initGroups();
     if (window.initScan) initScan();          // لازم قبل initStaff (هي اللي بتفتح أول تبويب)
     if (window.initStaff) initStaff();
+    if (window.initRequests) initRequests();      // بعد initStaff (بتلفّ showTab)
 }
 
 // ---------- عين إظهار/إخفاء كلمة السر ----------
@@ -347,14 +371,15 @@ function openStudent(st) {
         });
 
     // إضافة مباشرة بدون كود (مؤسس / نائب فقط)
-    if (isManager) {
+    if (isManager && canPerm('grant_subscription')) {
         card.append(mk('h4', 'font-bold mt-5 mb-2', 'إضافة اشتراك مباشرة (بدون كود)'));
         const gsel = typeSelect();
         const gbtn = mk('button', 'w-full py-2.5 rounded-xl font-bold border border-sky-500 text-sky-300 hover:bg-sky-900/40', 'إضافة الاشتراك الآن');
         gbtn.onclick = async () => {
             if (!confirm('إضافة هذا الاشتراك للطالب مباشرة؟')) return;
-            const { error } = await db.rpc('admin_grant_subscription', { p_student_id: st.id, p_type_id: gsel.value });
-            if (error) { console.error(error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+            const r = await rpcOrRequest('admin_grant_subscription', { p_student_id: st.id, p_type_id: gsel.value }, 'grant_subscription', { student_id: st.id, type_id: gsel.value });
+            if (r.error) { console.error(r.error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+            if (r.requested) return alert(REQ_SENT_MSG);       // غير المؤسس: اتبعت طلب موافقة
             close(); await load(); openStudent(st);
         };
         card.append(gsel, gbtn);

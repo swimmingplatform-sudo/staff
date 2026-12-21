@@ -79,17 +79,19 @@ async function savePlan() {
     pf.out.replaceChildren();
     const features = pf.features.value.split('\n').map(s => s.trim()).filter(Boolean);
     pf.save.disabled = true;
-    const { error } = await db.rpc('admin_save_type', {
-        p_id: planEditId, p_name: pf.name.value, p_description: pf.desc.value,
-        p_price: parseFloat(pf.price.value), p_duration_days: parseInt(pf.days.value, 10),
-        p_sessions: parseInt(pf.sessions.value, 10), p_features: features,
-        p_is_featured: pf.featured.checked, p_sort_order: parseInt(pf.sort.value, 10),
-    });
+    const v = { id: planEditId, name: pf.name.value, description: pf.desc.value, price: parseFloat(pf.price.value),
+                duration_days: parseInt(pf.days.value, 10), sessions: parseInt(pf.sessions.value, 10), features,
+                is_featured: pf.featured.checked, sort_order: parseInt(pf.sort.value, 10) };
+    const r = await rpcOrRequest('admin_save_type', {
+        p_id: v.id, p_name: v.name, p_description: v.description, p_price: v.price, p_duration_days: v.duration_days,
+        p_sessions: v.sessions, p_features: v.features, p_is_featured: v.is_featured, p_sort_order: v.sort_order,
+    }, 'save_type', v);
     pf.save.disabled = false;
-    if (error) {
-        console.error('save type error:', error);
-        return pf.out.replaceChildren(mk('p', 'text-sm text-red-400', planErr(error)));
+    if (r.error) {
+        console.error('save type error:', r.error);
+        return pf.out.replaceChildren(mk('p', 'text-sm text-red-400', planErr(r.error)));
     }
+    if (r.requested) return pf.out.replaceChildren(mk('p', 'text-sm text-yellow-300', REQ_SENT_MSG));   // محتاج موافقة المؤسس
     resetPlanForm();
     pf.out.replaceChildren(mk('p', 'text-sm text-green-400', 'تم حفظ الباقة.'));
     await load();          // يحدّث قايمة الباقات في نوافذ الطلاب والأكواد

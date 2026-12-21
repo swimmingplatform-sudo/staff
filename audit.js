@@ -7,11 +7,11 @@ const ACTION_AR = {
     lock_student: 'قفل حساب طالب', unlock_student: 'فتح حساب طالب',
     create_type: 'إنشاء باقة', update_type: 'تعديل باقة', set_type_active: 'تفعيل/إيقاف باقة',
     create_group: 'إنشاء مجموعة', update_group: 'تعديل مجموعة', group_add_member: 'إضافة طالب لمجموعة',
-    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين',
+    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين', set_mfa_required: 'تفعيل/إلغاء التحقق بخطوتين', set_permission: 'تغيير صلاحية', audit_event_deleted: 'مسح أحداث من السجل', request_action: 'طلب موافقة', decide_action: 'قرار على طلب',
 };
 const AUDIT_PAGE = 100;
 let auditRows = [], auditHasMore = false;
-let auditSearch, auditAction;
+let auditSearch, auditAction, auditSelected = new Set(), auditDelBtn;
 
 const actionLabel = a => ACTION_AR[a] || a;
 const statusLabel = s => (STATUS[s] && STATUS[s][0]) || s || '-';
@@ -36,6 +36,11 @@ function detailText(r) {
         case 'set_type_active': return d.active ? 'تفعيل' : 'إيقاف';
         case 'create_group': case 'update_group': return d.active === false ? 'موقوفة' : 'نشطة';
         case 'group_add_member': case 'group_remove_member': case 'attendance_undo': return d.student_name || '';
+        case 'set_mfa_required': return d.required ? 'تفعيل' : 'إلغاء' + (d.removed ? ' (اتمسح التطبيق)' : '');
+        case 'request_action': return d.summary || '';
+        case 'decide_action': return `${d.summary || ''} • ${{ approved: 'وافق', rejected: 'رفض', failed: 'وافق وفشل التنفيذ' }[d.decision] || ''}` + (d.requested_by_name ? ` (طلب ${d.requested_by_name})` : '');
+        case 'set_permission': return `${(PERM_AR[d.perm] || [d.perm])[0]} ← ${d.level ? LEVEL_AR[d.level] : 'الافتراضي حسب الرتبة'}`;
+        case 'audit_event_deleted': return `${d.deleted} حدث`;
         case 'reset_mfa': return d.removed ? 'اتمسح التطبيق المربوط' : 'مكانش مفعّل';
         case 'audit_cleared': return `${d.deleted} سجل` + (d.older_than_days ? ` • أقدم من ${d.older_than_days} يوم` : ' • كل السجل');
         case 'attendance_fix': return `${d.student_name || ''} • ${fmt(d.date)} • ${d.present ? 'تسجيل حضور' : 'إلغاء حضور'}`;
@@ -54,10 +59,12 @@ function buildAuditClear() {
         if (!confirm(all ? 'مسح كل سجل العمليات نهائياً؟ مفيش رجوع.' : `مسح السجلات الأقدم من ${sel.value} يوم نهائياً؟`)) return;
         if (all && !confirm('تأكيد أخير: كل السجل هيتمسح.')) return;
         btn.disabled = true;
-        const { data, error } = await db.rpc('admin_clear_audit_logs', { p_older_than_days: all ? null : Number(sel.value) });
+        const days = all ? null : Number(sel.value);
+        const r = await rpcOrRequest('admin_clear_audit_logs', { p_older_than_days: days }, 'clear_audit', { older_than_days: days });
         btn.disabled = false;
-        if (error) { console.error('clear audit error:', error); return alert('تعذر مسح السجل.'); }
-        alert(`تم مسح ${data} سجل.`);
+        if (r.error) { console.error('clear audit error:', r.error); return alert('تعذر مسح السجل.'); }
+        if (r.requested) return alert(REQ_SENT_MSG);       // النائب: بيستنى موافقة المؤسس
+        alert(`تم مسح ${r.data} سجل.`);
         if (myRole === 'founder') fetchAudit(false);
     };
     const box = mk('div', 'flex flex-wrap gap-2 items-center'); box.append(sel, btn);
@@ -66,6 +73,7 @@ function buildAuditClear() {
 
 window.initAudit = function () {
     if (!['founder', 'deputy'].includes(myRole)) return;
+    if (myRole === 'deputy' && !canPerm('clear_audit')) return;      // النائب من غير صلاحية مسح: مفيش تبويب
     $('tabAudit').dataset.on = '1';
     $('tabAudit').classList.remove('hidden');
     $('tabAudit').onclick = () => showTab('a');
@@ -83,7 +91,10 @@ window.initAudit = function () {
     auditSearch.addEventListener('input', renderAudit);
     auditAction.addEventListener('change', renderAudit);
     exp.onclick = exportAudit;
-    $('auditToolbar').replaceChildren(auditSearch, auditAction, exp, buildAuditClear(),
+    auditDelBtn = mk('button', 'px-4 py-2.5 rounded-xl border border-red-600 text-red-300 text-sm hover:bg-red-900/30 disabled:opacity-60', 'مسح المحدد');
+    auditDelBtn.disabled = true;
+    auditDelBtn.onclick = deleteSelectedAudit;
+    $('auditToolbar').replaceChildren(auditSearch, auditAction, exp, auditDelBtn, buildAuditClear(),
         mk('p', 'text-xs text-slate-500 self-center', 'البحث والتصدير على السجلات المحمّلة حالياً فقط.'));
     $('auditMore').onclick = () => fetchAudit(true);
 };
@@ -96,7 +107,7 @@ async function fetchAudit(append) {
     btn.disabled = false;
     if (error) {
         console.error('audit load error:', error);
-        return $('auditRows').replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-red-400">تعذر تحميل السجل</td>' }));
+        return $('auditRows').replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="6" class="p-6 text-center text-red-400">تعذر تحميل السجل</td>' }));
     }
     auditRows = append ? auditRows.concat(data) : data;
     auditHasMore = data.length === AUDIT_PAGE;
@@ -121,16 +132,19 @@ function renderAudit() {
     const list = filteredAudit();
     const rows = list.map(r => {
         const tr = mk('tr', 'hover:bg-slate-800/60');
+        const ck = Object.assign(mk('input'), { type: 'checkbox', checked: auditSelected.has(r.id) });
+        ck.onchange = () => { ck.checked ? auditSelected.add(r.id) : auditSelected.delete(r.id); updateAuditDel(); };
+        const ckCell = mk('td', 'p-3'); ckCell.append(ck);
         const who = mk('td', 'p-3');
         who.append(mk('p', 'font-semibold', r.staff_name || 'غير معروف'),
             mk('p', 'text-xs text-slate-400', ROLE_AR[r.staff_role] || ''));
-        tr.append(mk('td', 'p-3 text-slate-400 whitespace-nowrap text-xs', fmtDT(r.created_at)), who,
+        tr.append(ckCell, mk('td', 'p-3 text-slate-400 whitespace-nowrap text-xs', fmtDT(r.created_at)), who,
             mk('td', 'p-3 font-bold', actionLabel(r.action)), mk('td', 'p-3', targetOf(r) || '-'),
             Object.assign(mk('td', 'p-3 text-slate-300 text-xs', detailText(r) || '-'), { dir: 'auto' }));
         return tr;
     });
     $('auditRows').replaceChildren(...(rows.length ? rows
-        : [Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-slate-500">لا توجد سجلات</td>' })]));
+        : [Object.assign(mk('tr'), { innerHTML: '<td colspan="6" class="p-6 text-center text-slate-500">لا توجد سجلات</td>' })]));
     $('auditMore').classList.toggle('hidden', !auditHasMore);
 }
 
@@ -145,4 +159,23 @@ function exportAudit() {
     const a = Object.assign(document.createElement('a'), { href: url, download: `audit-${today()}.csv` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+
+function updateAuditDel() {
+    if (!auditDelBtn) return;
+    auditDelBtn.disabled = auditSelected.size === 0;
+    auditDelBtn.textContent = auditSelected.size ? `مسح المحدد (${auditSelected.size})` : 'مسح المحدد';
+}
+
+// مسح أحداث معيّنة (مؤسس). بتتنقل لأرشيف مخفي في Supabase بدل ما تضيع.
+async function deleteSelectedAudit() {
+    const ids = [...auditSelected];
+    if (!ids.length || !confirm(`مسح ${ids.length} حدث من السجل؟`)) return;
+    auditDelBtn.disabled = true;
+    const { data, error } = await db.rpc('admin_delete_audit_events', { p_ids: ids });
+    if (error) { console.error('delete audit events error:', error); updateAuditDel(); return alert('تعذر مسح الأحداث (step25 اتنفذ؟).'); }
+    auditSelected.clear(); updateAuditDel();
+    alert(`تم مسح ${data} حدث.`);
+    fetchAudit(false);
 }

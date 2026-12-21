@@ -24,8 +24,8 @@
         <form id="loginForm" class="pop w-full max-w-sm bg-slate-800 border border-slate-700 rounded-3xl p-8 shadow-2xl">
             <h1 class="text-3xl font-black mb-1 text-white">دخول الإدارة</h1>
             <p class="text-slate-400 text-sm mb-6">للموظفين فقط.</p>
-            <label class="block text-sm text-slate-300 mb-1">البريد الإلكتروني</label>
-            <input id="email" type="email" dir="ltr" required class="w-full mb-4 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <label class="block text-sm text-slate-300 mb-1">رقم الهاتف أو البريد الإلكتروني</label>
+            <input id="email" type="text" inputmode="email" autocomplete="username" dir="ltr" required class="w-full mb-4 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
             <label class="block text-sm text-slate-300 mb-1">كلمة السر</label>
             <input id="password" type="password" dir="ltr" required class="w-full mb-4 bg-slate-900 border border-slate-600 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
             <div id="captchaBox" class="mb-4 flex justify-center"></div>
@@ -43,7 +43,7 @@
             </div>
         </header>
         <main class="max-w-7xl mx-auto px-4 py-8">
-            <div id="tabBar" class="flex flex-wrap gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button><button id="tabPlans" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الباقات</button><button id="tabGroups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المجموعات</button><button id="tabScan" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">مسح QR</button><button id="tabScanners" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الماسحون</button><button id="tabAudit" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">السجل</button></div>
+            <div id="tabBar" class="flex flex-wrap gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button><button id="tabPlans" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الباقات</button><button id="tabGroups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المجموعات</button><button id="tabScan" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">مسح QR</button><button id="tabScanners" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الماسحون</button><button id="tabRequests" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الطلبات</button><button id="tabAudit" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">السجل</button></div>
             <div id="studentsView">
             <div id="stats" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8"></div>
             <input id="search" placeholder="ابحث بالاسم أو الهاتف أو رقم العضوية..." class="w-full mb-4 bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
@@ -107,6 +107,7 @@
                     </table>
                 </div>
             </div>
+            <div id="requestsView" class="hidden"></div>
             <div id="coachView" class="hidden"></div>
             <div id="scanView" class="hidden"></div>
             <div id="plansView" class="hidden">
@@ -125,7 +126,7 @@
                 <div id="auditToolbar" class="flex flex-wrap gap-2 mb-4"></div>
                 <div class="overflow-x-auto rounded-2xl border border-slate-700">
                     <table class="w-full text-sm text-right">
-                        <thead class="bg-slate-800 text-slate-400"><tr><th class="p-3">الوقت</th><th class="p-3">المنفّذ</th><th class="p-3">العملية</th><th class="p-3">الهدف</th><th class="p-3">التفاصيل</th></tr></thead>
+                        <thead class="bg-slate-800 text-slate-400"><tr><th class="p-3"></th><th class="p-3">الوقت</th><th class="p-3">المنفّذ</th><th class="p-3">العملية</th><th class="p-3">الهدف</th><th class="p-3">التفاصيل</th></tr></thead>
                         <tbody id="auditRows" class="divide-y divide-slate-800"></tbody>
                     </table>
                 </div>
@@ -144,6 +145,7 @@
     <script src="plans.js"></script>
     <script src="groups.js"></script>
     <script src="coach.js"></script>
+    <script src="requests.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="scan.js"></script>
 </body>

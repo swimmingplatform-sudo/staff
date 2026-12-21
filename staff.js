@@ -1,4 +1,6 @@
 // تبويب الموظفين (مؤسس + نائب) وتبويب المخفيين (مؤسس فقط). بيتحمّل بعد codes.js.
+// الحساب اللي اتعمل برقم هاتف إيميله داخلي: نعرض الرقم بس
+const staffIdLabel = e => !e ? '-' : e.endsWith('@students.swimacademy-app.com') ? e.split('@')[0] : e;
 const randomPassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
     const a = new Uint32Array(14); crypto.getRandomValues(a);
@@ -17,7 +19,7 @@ window.initStaff = function () {
 };
 
 function buildStaffForm() {
-    const email = Object.assign(mk('input', INPUT), { type: 'email', dir: 'ltr', placeholder: 'name@example.com' });
+    const email = Object.assign(mk('input', INPUT), { type: 'text', inputMode: 'email', dir: 'ltr', placeholder: '01xxxxxxxxx أو name@gmail.com' });
     const name = Object.assign(mk('input', INPUT), { type: 'text', maxLength: 60 });
     const pass = Object.assign(mk('input', INPUT + ' font-mono'), { type: 'text', dir: 'ltr', placeholder: '10 حروف على الأقل' });
     const gen = mk('button', 'px-3 rounded-xl border border-slate-600 text-sm hover:bg-slate-700 whitespace-nowrap', 'توليد');
@@ -31,7 +33,7 @@ function buildStaffForm() {
     const go = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إنشاء الحساب');
     const out = mk('div', 'mt-4');
     const grid = mk('div', 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4');
-    grid.append(field('الاسم', name), field('البريد الإلكتروني', email), field('كلمة السر', passRow), field('الدور', role));
+    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('كلمة السر', passRow), field('الدور', role));
     $('staffForm').replaceChildren(grid, tempRow, go, out);
 
     go.onclick = async () => {
@@ -55,7 +57,7 @@ function buildStaffForm() {
 }
 
 async function loadStaff() {
-    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden').order('created_at');
+    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').order('created_at');
     const body = $('staffRows');
     if (error) { console.error(error); return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-red-400">تعذر التحميل</td>' })); }
     const me = (await db.auth.getUser()).data.user.id;
@@ -65,20 +67,22 @@ async function loadStaff() {
 function staffRow(s, me) {
     const tr = mk('tr', 'hover:bg-slate-800/60');
     const act = mk('td', 'p-3 text-left whitespace-nowrap');
-    const canToggle = s.id !== me && s.role !== 'founder' && !(s.role === 'deputy' && myRole !== 'founder');
+    const canToggle = s.id !== me && s.role !== 'founder' && !(s.role === 'deputy' && myRole !== 'founder') && (!s.is_active || canPerm('deactivate_staff'));
     const btn = (t, cls, fn) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${cls}`, t); b.onclick = fn; return b; };
     if (canToggle) act.append(btn(s.is_active ? 'إيقاف' : 'تفعيل', 'border-yellow-600 text-yellow-300 hover:bg-yellow-900/30', async () => {
         if (!confirm(`${s.is_active ? 'إيقاف' : 'تفعيل'} حساب ${s.name}؟`)) return;
-        const { error } = await db.rpc('admin_set_staff_active', { p_id: s.id, p_active: !s.is_active });
-        if (error) { console.error(error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+        const r = await rpcOrRequest('admin_set_staff_active', { p_id: s.id, p_active: !s.is_active }, 'deactivate_staff', { id: s.id });
+        if (r.error) { console.error(r.error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+        if (r.requested) return alert(REQ_SENT_MSG);       // إيقاف من غير المؤسس: بيستنى موافقة
         loadStaff();
     }));
     if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role))
         act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
-            btn('إعادة ضبط 2FA', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => resetMfa(s)));
-    if (myRole === 'founder' && s.id !== me) act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
-    tr.append(mk('td', 'p-3 font-semibold', s.name), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
-        Object.assign(mk('td', 'p-3 text-slate-400', s.email || '-'), { dir: 'ltr' }),
+            ...mfaButtons(s, btn));
+    if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
+    if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
+    tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
+        Object.assign(mk('td', 'p-3 text-slate-400', staffIdLabel(s.email)), { dir: 'ltr' }),
         mk('td', 'p-3 font-bold ' + (s.is_active ? 'text-green-400' : 'text-red-400'), s.is_active ? 'نشط' : 'موقوف'), act);
     return tr;
 }
@@ -114,8 +118,9 @@ async function loadHidden() {
             const tg = mk('button', 'px-3 py-1.5 rounded-lg border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', it.active ? 'إيقاف' : 'تفعيل');
             tg.onclick = async () => {
                 if (!confirm(`${it.active ? 'إيقاف' : 'تفعيل'} حساب ${it.name}؟`)) return;
-                const { error: e } = await db.rpc('admin_set_staff_active', { p_id: it.id, p_active: !it.active });
-                if (e) { console.error(e); return alert('تعذر التنفيذ.'); }
+                const r = await rpcOrRequest('admin_set_staff_active', { p_id: it.id, p_active: !it.active }, 'deactivate_staff', { id: it.id });
+                if (r.error) { console.error(r.error); return alert('تعذر التنفيذ.'); }
+                if (r.requested) return alert(REQ_SENT_MSG);
                 loadHidden();
             };
             btns.append(rp, tg);
@@ -128,7 +133,7 @@ async function loadHidden() {
 
 // ---------- تبويب الماسحون (حسابات استقبال: بتدخل موقع المسح بس) ----------
 function buildScannersForm() {
-    const email = Object.assign(mk('input', INPUT), { type: 'email', dir: 'ltr', placeholder: 'name@example.com' });
+    const email = Object.assign(mk('input', INPUT), { type: 'text', inputMode: 'email', dir: 'ltr', placeholder: '01xxxxxxxxx أو name@gmail.com' });
     const name = Object.assign(mk('input', INPUT), { type: 'text', maxLength: 60 });
     const pass = Object.assign(mk('input', INPUT + ' font-mono'), { type: 'text', dir: 'ltr', placeholder: '10 حروف على الأقل' });
     const gen = Object.assign(mk('button', 'px-3 rounded-xl border border-slate-600 text-sm hover:bg-slate-700 whitespace-nowrap', 'توليد'), { type: 'button' });
@@ -140,7 +145,7 @@ function buildScannersForm() {
     const go = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إنشاء حساب ماسح');
     const out = mk('div', 'mt-4');
     const grid = mk('div', 'grid grid-cols-1 sm:grid-cols-3 gap-x-4');
-    grid.append(field('الاسم', name), field('البريد الإلكتروني', email), field('كلمة السر', passRow));
+    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('كلمة السر', passRow));
     $('scannersForm').replaceChildren(grid, tempRow, go, out);
 
     go.onclick = async () => {
@@ -166,7 +171,7 @@ function buildScannersForm() {
 
 async function loadScanners() {
     const body = $('scannersRows');
-    const { data, error } = await db.from('staff').select('id, name, email, is_active, is_hidden').eq('role', 'receptionist').order('created_at');
+    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').eq('role', 'receptionist').order('created_at');
     if (error) { console.error(error); return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="4" class="p-6 text-center text-red-400">تعذر التحميل</td>' })); }
     const rows = data.filter(s => !s.is_hidden);
     if (!rows.length) return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="4" class="p-6 text-center text-slate-500">لا يوجد ماسحين.</td>' }));
@@ -174,16 +179,19 @@ async function loadScanners() {
         const tr = mk('tr', 'hover:bg-slate-800/60');
         const act = mk('td', 'p-3 text-left whitespace-nowrap');
         const btn = (t, cls, fn) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${cls}`, t); b.onclick = fn; return b; };
-        act.append(
+        if (myRole === 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
+        if (!s.is_active || canPerm('deactivate_staff')) act.append(
             btn(s.is_active ? 'إيقاف' : 'تفعيل', 'border-yellow-600 text-yellow-300 hover:bg-yellow-900/30', async () => {
                 if (!confirm(`${s.is_active ? 'إيقاف' : 'تفعيل'} حساب ${s.name}؟`)) return;
-                const { error: e } = await db.rpc('admin_set_staff_active', { p_id: s.id, p_active: !s.is_active });
-                if (e) { console.error(e); return alert('تعذر التنفيذ (صلاحية؟).'); }
+                const r = await rpcOrRequest('admin_set_staff_active', { p_id: s.id, p_active: !s.is_active }, 'deactivate_staff', { id: s.id });
+                if (r.error) { console.error(r.error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+                if (r.requested) return alert(REQ_SENT_MSG);
                 loadScanners();
-            }),
-            btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)));
+            }));
+        act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
+            ...mfaButtons(s, btn));
         if (myRole === 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadScanners)));
-        tr.append(mk('td', 'p-3 font-semibold', s.name), Object.assign(mk('td', 'p-3 text-slate-400', s.email || '-'), { dir: 'ltr' }),
+        tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), Object.assign(mk('td', 'p-3 text-slate-400', staffIdLabel(s.email)), { dir: 'ltr' }),
             mk('td', 'p-3 font-bold ' + (s.is_active ? 'text-green-400' : 'text-red-400'), s.is_active ? 'نشط' : 'موقوف'), act);
         return tr;
     }));
@@ -197,4 +205,67 @@ async function resetMfa(s) {
     const { data, error } = await db.rpc('admin_reset_mfa', { p_id: s.id });
     if (error) { console.error('reset mfa error:', error); return alert('تعذر التنفيذ (صلاحية؟).'); }
     alert(data > 0 ? 'تم. هيربط التطبيق من جديد عند دخوله.' : 'الموظف ده ماكانش مفعّل التحقق بخطوتين.');
+}
+
+
+// أزرار التحقق بخطوتين لموظف: الأدوار الإجبارية (نائب/مشرف عام) ليها "إعادة ضبط" بس، والباقي (مدرب/ماسح) تفعيل وإلغاء.
+function mfaButtons(s, btn) {
+    const out = [];
+    const reload = () => { if (s.role === 'receptionist') loadScanners(); else loadStaff(); };
+    const always = MFA_ROLES_REQUIRED.includes(s.role);
+    if (!always) {
+        out.push(s.mfa_required
+            ? btn('إلغاء 2FA', 'border-red-600 text-red-300 hover:bg-red-900/30', () => setMfaRequired(s, false, reload))
+            : btn('تفعيل 2FA', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => setMfaRequired(s, true, reload)));
+    }
+    if (always || s.mfa_required) out.push(btn('إعادة ضبط 2FA', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => resetMfa(s)));
+    return out;
+}
+
+async function setMfaRequired(s, on, reload) {
+    const q = on ? `تفعيل التحقق بخطوتين لـ "${s.name}"؟\nهيطلب منه يربط تطبيق مصادقة أول ما يدخل.`
+                 : `إلغاء التحقق بخطوتين لـ "${s.name}"؟\nهيتمسح التطبيق المربوط وهيدخل بكلمة السر بس.`;
+    if (!confirm(q)) return;
+    const { error } = await db.rpc('admin_set_mfa_required', { p_id: s.id, p_required: on });
+    if (error) { console.error('set mfa required error:', error); return alert('تعذر التنفيذ (صلاحية؟).'); }
+    reload();
+}
+
+
+// ---------- صلاحيات موظف (المؤسس بس): لكل فعل حساس: ممنوع / بموافقتك / مباشر (step25.sql) ----------
+const PERM_AR = {
+    grant_subscription: ['إضافة اشتراك مباشرة بدون كود', 'بيضيف اشتراك لطالب من غير ما يستعمل كود.'],
+    save_type: ['إنشاء باقة أو تغيير سعرها / مدتها / حصصها', 'تعديل الاسم والوصف والمميزات والترتيب مش مشمول (بتتحكم فيه الرتبة).'],
+    deactivate_staff: ['إيقاف حساب موظف', 'تفعيل حساب موقوف مش مشمول (بتتحكم فيه الرتبة).'],
+    clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
+};
+const LEVEL_AR = { deny: 'ممنوع', approve: 'بموافقتك', direct: 'مباشر' };
+
+async function openPermissions(s) {
+    const { card } = groupModal('صلاحيات: ' + s.name);
+    card.append(mk('p', 'text-sm text-slate-400 mb-4', `الرتبة: ${ROLE_AR[s.role] || s.role}. اختار لكل فعل مستوى الصلاحية. "الافتراضي" بيرجّعه لقاعدة الرتبة.`));
+    const body = mk('div'); card.append(body, mk('p', 'text-xs text-slate-500 mt-4', 'الصلاحيات دي بتغطي الأفعال الحساسة بس حالياً. باقي أقسام الموقع لسه بتتحكم فيها الرتبة، وهتتضاف هنا بعدين.'));
+    const msg = mk('p', 'text-sm mt-3 hidden');
+    card.append(msg);
+    const { data, error } = await db.rpc('admin_get_permissions', { p_id: s.id });
+    if (error) { console.error('get permissions error:', error); return body.replaceChildren(mk('p', 'text-red-400', 'تعذر تحميل الصلاحيات (step25 اتنفذ؟).')); }
+    body.replaceChildren(...data.map(p => {
+        const row = mk('div', 'bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-3');
+        const [title, hint] = PERM_AR[p.perm] || [p.perm, ''];
+        row.append(mk('p', 'font-bold', title), mk('p', 'text-xs text-slate-500 mb-2', hint));
+        const sel = mk('select', INPUT);
+        sel.append(Object.assign(mk('option', '', `الافتراضي حسب الرتبة (${LEVEL_AR[p.default_level]})`), { value: '' }),
+            ...Object.entries(LEVEL_AR).map(([v, t]) => Object.assign(mk('option', '', t), { value: v })));
+        sel.value = p.is_default ? '' : p.level;
+        sel.onchange = async () => {
+            sel.disabled = true; msg.classList.add('hidden');
+            const { error: e } = await db.rpc('admin_set_permission', { p_id: s.id, p_perm: p.perm, p_level: sel.value || null });
+            sel.disabled = false;
+            msg.classList.remove('hidden');
+            if (e) { console.error('set permission error:', e); msg.className = 'text-sm mt-3 text-red-400'; msg.textContent = 'تعذر الحفظ.'; return; }
+            msg.className = 'text-sm mt-3 text-green-400'; msg.textContent = 'اتحفظ.';
+        };
+        row.append(sel);
+        return row;
+    }));
 }
