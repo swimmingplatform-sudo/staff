@@ -57,7 +57,7 @@ function buildStaffForm() {
 }
 
 async function loadStaff() {
-    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').order('created_at');
+    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').is('deleted_at', null).order('created_at');
     const body = $('staffRows');
     if (error) { console.error(error); return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-red-400">تعذر التحميل</td>' })); }
     const me = (await db.auth.getUser()).data.user.id;
@@ -79,6 +79,8 @@ function staffRow(s, me) {
     if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role))
         act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
             ...mfaButtons(s, btn));
+    if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role) && canPerm('delete_staff'))
+        act.append(btn('حذف', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadStaff)));
     if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
     if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
     tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
@@ -96,7 +98,7 @@ async function hide(kind, id, name, after) {
 
 async function loadHidden() {
     const list = $('hiddenList');
-    const { data: hs, error } = await db.from('staff').select('id, name, role, is_active').eq('is_hidden', true);
+    const { data: hs, error } = await db.from('staff').select('id, name, role, is_active').eq('is_hidden', true).is('deleted_at', null);
     if (error) { console.error(error); return list.replaceChildren(mk('p', 'text-red-400', 'تعذر التحميل')); }
     const items = [...hiddenStudents.map(s => ({ kind: 'student', id: s.id, name: s.name, sub: `طالب • #${s.membership_number}` })),
                    ...hs.map(s => ({ kind: 'staff', id: s.id, name: s.name, role: s.role, active: s.is_active, sub: ROLE_AR[s.role] + (s.is_active ? '' : ' • موقوف') }))];
@@ -123,7 +125,9 @@ async function loadHidden() {
                 if (r.requested) return alert(REQ_SENT_MSG);
                 loadHidden();
             };
-            btns.append(rp, tg);
+            const dl = mk('button', 'px-3 py-1.5 rounded-lg border border-red-600 text-red-300 text-sm hover:bg-red-900/30', 'حذف');
+            dl.onclick = () => deleteStaff({ id: it.id, name: it.name }, loadHidden);
+            btns.append(rp, tg, dl);
         }
         btns.append(b);
         row.append(info, btns); return row;
@@ -171,7 +175,7 @@ function buildScannersForm() {
 
 async function loadScanners() {
     const body = $('scannersRows');
-    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').eq('role', 'receptionist').order('created_at');
+    const { data, error } = await db.from('staff').select('id, name, role, email, is_active, is_hidden, mfa_required').eq('role', 'receptionist').is('deleted_at', null).order('created_at');
     if (error) { console.error(error); return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="4" class="p-6 text-center text-red-400">تعذر التحميل</td>' })); }
     const rows = data.filter(s => !s.is_hidden);
     if (!rows.length) return body.replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="4" class="p-6 text-center text-slate-500">لا يوجد ماسحين.</td>' }));
@@ -190,6 +194,7 @@ async function loadScanners() {
             }));
         act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
             ...mfaButtons(s, btn));
+        if (canPerm('delete_staff')) act.append(btn('حذف', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadScanners)));
         if (myRole === 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadScanners)));
         tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), Object.assign(mk('td', 'p-3 text-slate-400', staffIdLabel(s.email)), { dir: 'ltr' }),
             mk('td', 'p-3 font-bold ' + (s.is_active ? 'text-green-400' : 'text-red-400'), s.is_active ? 'نشط' : 'موقوف'), act);
@@ -208,18 +213,12 @@ async function resetMfa(s) {
 }
 
 
-// أزرار التحقق بخطوتين لموظف: الأدوار الإجبارية (نائب/مشرف عام) ليها "إعادة ضبط" بس، والباقي (مدرب/ماسح) تفعيل وإلغاء.
+// أزرار التحقق بخطوتين لموظف (أي رتبة أقل منك): تفعيل، أو إلغاء كامل (بيمسح التطبيق المربوط)، أو إعادة ضبط (بيمسح التطبيق ويفضل مطلوب)
 function mfaButtons(s, btn) {
-    const out = [];
     const reload = () => { if (s.role === 'receptionist') loadScanners(); else loadStaff(); };
-    const always = MFA_ROLES_REQUIRED.includes(s.role);
-    if (!always) {
-        out.push(s.mfa_required
-            ? btn('إلغاء 2FA', 'border-red-600 text-red-300 hover:bg-red-900/30', () => setMfaRequired(s, false, reload))
-            : btn('تفعيل 2FA', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => setMfaRequired(s, true, reload)));
-    }
-    if (always || s.mfa_required) out.push(btn('إعادة ضبط 2FA', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => resetMfa(s)));
-    return out;
+    if (!s.mfa_required) return [btn('تفعيل 2FA', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => setMfaRequired(s, true, reload))];
+    return [btn('إلغاء 2FA', 'border-red-600 text-red-300 hover:bg-red-900/30', () => setMfaRequired(s, false, reload)),
+            btn('إعادة ضبط 2FA', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => resetMfa(s))];
 }
 
 async function setMfaRequired(s, on, reload) {
@@ -236,7 +235,8 @@ async function setMfaRequired(s, on, reload) {
 const PERM_AR = {
     grant_subscription: ['إضافة اشتراك مباشرة بدون كود', 'بيضيف اشتراك لطالب من غير ما يستعمل كود.'],
     save_type: ['إنشاء باقة أو تغيير سعرها / مدتها / حصصها', 'تعديل الاسم والوصف والمميزات والترتيب مش مشمول (بتتحكم فيه الرتبة).'],
-    deactivate_staff: ['إيقاف حساب موظف', 'تفعيل حساب موقوف مش مشمول (بتتحكم فيه الرتبة).'],
+    deactivate_staff: ['إيقاف حساب موظف', 'للرتب الأدنى بس. تفعيل حساب موقوف مش مشمول (بتتحكم فيه الرتبة).'],
+    delete_staff: ['حذف حساب موظف', 'الحساب بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. للرتب الأدنى بس.'],
     clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
 };
 const LEVEL_AR = { deny: 'ممنوع', approve: 'بموافقتك', direct: 'مباشر' };
@@ -268,4 +268,14 @@ async function openPermissions(s) {
         row.append(sel);
         return row;
     }));
+}
+
+
+// حذف موظف (رتبة أقل منك). حذف ناعم: بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. النائب بيبعت طلب موافقة للمؤسس.
+async function deleteStaff(s, reload) {
+    if (!confirm(`حذف "${s.name}"؟\nالحساب هيتوقف وهيختفي من الموقع، والبيانات بتتحفظ في Supabase.\nمينفعش تعمل حساب جديد بنفس الرقم أو الإيميل.`)) return;
+    const r = await rpcOrRequest('admin_delete_staff', { p_id: s.id }, 'delete_staff', { id: s.id });
+    if (r.error) { console.error('delete staff error:', r.error); return alert('تعذر الحذف (الصلاحية أو الرتبة؟).'); }
+    if (r.requested) return alert(REQ_SENT_MSG);
+    reload();
 }
