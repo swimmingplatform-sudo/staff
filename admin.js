@@ -160,6 +160,7 @@ async function boot() {
     if (window.initScan) initScan();          // لازم قبل initStaff (هي اللي بتفتح أول تبويب)
     if (window.initStaff) initStaff();
     if (window.initRequests) initRequests();      // بعد initStaff (بتلفّ showTab)
+    if (window.initSignups) initSignups();
 }
 
 // ---------- عين إظهار/إخفاء كلمة السر ----------
@@ -293,6 +294,11 @@ function render() {
         const b = mk('button', 'px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold', 'إدارة');
         b.onclick = () => openStudent(st);
         act.append(b);
+        if (myRole === 'founder') {                                    // ترقية الطالب لموظف (مؤسس بس)
+            const pb = mk('button', 'px-3 py-1.5 rounded-lg border border-sky-600 text-sky-300 hover:bg-sky-900/30 text-xs font-bold mr-2', 'رفع الصلاحيات');
+            pb.onclick = () => promoteStudent(st);
+            act.append(pb);
+        }
         tr.append(mk('td', 'p-3 text-slate-400', '#' + st.membership_number), mk('td', 'p-3 font-semibold', (st.account_locked ? '🔒 ' : '') + st.name), mk('td', 'p-3', st.phone), subCell, act);
         return tr;
     }));
