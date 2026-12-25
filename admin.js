@@ -451,6 +451,9 @@ function openStudent(st) {
         const hb = mk('button', 'w-full mt-5 py-2 rounded-xl border border-slate-600 text-slate-300 text-sm hover:bg-slate-700', 'إخفاء هذا الطالب (يظهر لك أنت بس)');
         hb.onclick = () => hide('student', st.id, st.name, async () => { close(); await load(); });
         card.append(hb);
+        const rm = mk('button', 'w-full mt-2 py-2 rounded-xl border border-red-600 text-red-300 text-sm hover:bg-red-900/30', 'حظر أو مسح نهائي');
+        rm.onclick = () => removeAccount('student', st, async () => { close(); await load(); });
+        card.append(rm);
     }
     wrap.append(card); document.body.append(wrap);
 }

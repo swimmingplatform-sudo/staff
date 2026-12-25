@@ -14,7 +14,7 @@ window.initStaff = function () {
         $('tabStaff').dataset.on = '1'; $('tabStaff').classList.remove('hidden'); $('tabStaff').onclick = () => showTab('t'); buildStaffForm();
         $('tabScanners').dataset.on = '1'; $('tabScanners').classList.remove('hidden'); $('tabScanners').onclick = () => showTab('m'); buildScannersForm();
     }
-    if (myRole === 'founder') { $('tabHidden').dataset.on = '1'; $('tabHidden').classList.remove('hidden'); $('tabHidden').onclick = () => showTab('h'); }
+    if (myRole === 'founder') { $('tabHidden').dataset.on = '1'; $('tabHidden').classList.remove('hidden'); $('tabHidden').onclick = () => showTab('h'); initBanned(); }
     showTab('s');
 };
 
@@ -80,7 +80,8 @@ function staffRow(s, me) {
         act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
             ...mfaButtons(s, btn));
     if (s.id !== me && (ROLES_FOR[myRole] || []).includes(s.role) && canPerm('delete_staff'))
-        act.append(btn('حذف', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadStaff)));
+        act.append(btn('حظر / مسح', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadStaff)));
+    if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('تغيير الرتبة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => changeRole(s, loadStaff)));
     if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
     if (myRole === 'founder' && s.id !== me && s.role !== 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadStaff)));
     tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), mk('td', 'p-3', ROLE_AR[s.role] || s.role),
@@ -125,9 +126,11 @@ async function loadHidden() {
                 if (r.requested) return alert(REQ_SENT_MSG);
                 loadHidden();
             };
-            const dl = mk('button', 'px-3 py-1.5 rounded-lg border border-red-600 text-red-300 text-sm hover:bg-red-900/30', 'حذف');
+            const dl = mk('button', 'px-3 py-1.5 rounded-lg border border-red-600 text-red-300 text-sm hover:bg-red-900/30', 'حظر / مسح');
             dl.onclick = () => deleteStaff({ id: it.id, name: it.name }, loadHidden);
-            btns.append(rp, tg, dl);
+            const cr = mk('button', 'px-3 py-1.5 rounded-lg border border-sky-600 text-sky-300 text-sm hover:bg-sky-900/30', 'تغيير الرتبة');
+            cr.onclick = () => changeRole({ id: it.id, name: it.name, role: it.role }, loadHidden);
+            btns.append(rp, cr, tg, dl);
         }
         btns.append(b);
         row.append(info, btns); return row;
@@ -183,6 +186,7 @@ async function loadScanners() {
         const tr = mk('tr', 'hover:bg-slate-800/60');
         const act = mk('td', 'p-3 text-left whitespace-nowrap');
         const btn = (t, cls, fn) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${cls}`, t); b.onclick = fn; return b; };
+        if (myRole === 'founder') act.append(btn('تغيير الرتبة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => changeRole(s, loadScanners)));
         if (myRole === 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
         if (!s.is_active || canPerm('deactivate_staff')) act.append(
             btn(s.is_active ? 'إيقاف' : 'تفعيل', 'border-yellow-600 text-yellow-300 hover:bg-yellow-900/30', async () => {
@@ -194,7 +198,7 @@ async function loadScanners() {
             }));
         act.append(btn('كلمة سر جديدة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => resetPassword('staff', s)),
             ...mfaButtons(s, btn));
-        if (canPerm('delete_staff')) act.append(btn('حذف', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadScanners)));
+        if (canPerm('delete_staff')) act.append(btn('حظر / مسح', 'border-red-600 text-red-300 hover:bg-red-900/30', () => deleteStaff(s, loadScanners)));
         if (myRole === 'founder') act.append(btn('إخفاء', 'border-slate-500 text-slate-300 hover:bg-slate-700', () => hide('staff', s.id, s.name, loadScanners)));
         tr.append(mk('td', 'p-3 font-semibold', s.name + (s.mfa_required || MFA_ROLES_REQUIRED.includes(s.role) ? ' 🔐' : '')), Object.assign(mk('td', 'p-3 text-slate-400', staffIdLabel(s.email)), { dir: 'ltr' }),
             mk('td', 'p-3 font-bold ' + (s.is_active ? 'text-green-400' : 'text-red-400'), s.is_active ? 'نشط' : 'موقوف'), act);
@@ -247,7 +251,7 @@ const PERM_AR = {
     grant_subscription: ['إضافة اشتراك مباشرة بدون كود', 'بيضيف اشتراك لطالب من غير ما يستعمل كود.'],
     save_type: ['إنشاء باقة أو تغيير سعرها / مدتها / حصصها', 'تعديل الاسم والوصف والمميزات والترتيب بتتحكم فيه "إدارة الباقات".'],
     deactivate_staff: ['إيقاف حساب موظف', 'للرتب الأدنى بس. تفعيل حساب موقوف مش مشمول (بتتحكم فيه الرتبة).'],
-    delete_staff: ['حذف حساب موظف', 'الحساب بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. للرتب الأدنى بس.'],
+    delete_staff: ['حظر حساب موظف', 'الحساب بيتقفل وبيتنقل للمحظورين وبياناته محفوظة. للرتب الأدنى بس.'],
     clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
 };
 const PERM_SECTIONS = [
@@ -296,11 +300,115 @@ async function openPermissions(s) {
     body.replaceChildren(...nodes);
 }
 
-// حذف موظف (رتبة أقل منك). حذف ناعم: بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. النائب بيبعت طلب موافقة للمؤسس.
-async function deleteStaff(s, reload) {
-    if (!confirm(`حذف "${s.name}"؟\nالحساب هيتوقف وهيختفي من الموقع، والبيانات بتتحفظ في Supabase.\nمينفعش تعمل حساب جديد بنفس الرقم أو الإيميل.`)) return;
-    const r = await rpcOrRequest('admin_delete_staff', { p_id: s.id }, 'delete_staff', { id: s.id });
-    if (r.error) { console.error('delete staff error:', r.error); return alert('تعذر الحذف (الصلاحية أو الرتبة؟).'); }
-    if (r.requested) return alert(REQ_SENT_MSG);
-    reload();
+// تغيير رتبة موظف (المؤسس بس) (step29). بيرجّع صلاحياته الخاصة لافتراضي الرتبة الجديدة.
+function changeRole(s, reload) {
+    const { card, close } = groupModal('تغيير رتبة: ' + s.name);
+    card.append(mk('p', 'text-sm text-slate-400 mb-4', `الرتبة الحالية: ${ROLE_AR[s.role] || s.role}. أي صلاحيات خاصة بيه هترجع للافتراضي، ولو كان مدرب هيتشال من مجموعاته.`));
+    const sel = mk('select', INPUT + ' mb-3');
+    PROMOTE_ROLES.filter(([v]) => v !== s.role).forEach(([v, t]) => sel.append(Object.assign(mk('option', '', t), { value: v })));
+    const msg = mk('p', 'text-sm text-red-400 mt-2');
+    const go = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'حفظ الرتبة');
+    go.onclick = async () => {
+        if (!confirm(`تغيير رتبة "${s.name}" إلى ${PROMOTE_ROLES.find(r => r[0] === sel.value)[1]}؟`)) return;
+        go.disabled = true; msg.textContent = '';
+        const { error } = await db.rpc('admin_set_staff_role', { p_id: s.id, p_role: sel.value });
+        go.disabled = false;
+        if (error) { console.error('set role error:', error); msg.textContent = 'تعذر التنفيذ (step29 اتنفذ؟).'; return; }
+        close();
+        await reload();
+        // الماسح في تبويب لوحده، فبنحدّث القايمتين (المخفيين ليهم قايمتهم)
+        if (reload !== loadHidden) { loadStaff(); loadScanners(); }
+    };
+    const back = mk('button', 'block mt-4 px-4 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'رجّعه طالب');
+    back.onclick = async () => {
+        if (!confirm(`"${s.name}" هيرجع طالب ويفقد كل صلاحيات الموظف. متأكد؟`)) return;
+        const { error } = await db.rpc('admin_staff_to_student', { p_id: s.id });
+        if (error) {
+            console.error('staff to student error:', error);
+            msg.textContent = String(error.message).includes('no_student') ? 'الحساب ده اتعمل كموظف من الأول، ملوش بيانات طالب يرجع لها.' : 'تعذر التنفيذ.';
+            return;
+        }
+        close(); await reload(); if (typeof load === 'function') load();
+    };
+    card.append(field('الرتبة الجديدة', sel), go, msg, back);
+}
+
+// حظر أو مسح نهائي. الحظر: البيانات محفوظة ويتفك من تبويب المحظورين. المسح: للمؤسس بس ومفيش رجوع.
+function removeAccount(kind, t, reload, canBan = true) {
+    const { card, close } = groupModal('حظر أو مسح: ' + t.name);
+    const msg = mk('p', 'text-sm text-red-400 mt-2');
+    if (canBan) {
+        const ban = mk('button', 'w-full py-2.5 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'حظر (البيانات محفوظة)');
+        ban.onclick = async () => {
+            if (!confirm(`حظر "${t.name}"؟ مش هيقدر يدخل لحد ما المؤسس يفك الحظر.`)) return;
+            const r = kind === 'staff'
+                ? await rpcOrRequest('admin_delete_staff', { p_id: t.id }, 'delete_staff', { id: t.id })
+                : await db.rpc('admin_ban_student', { p_id: t.id });
+            if (r.error) { console.error('ban error:', r.error); msg.textContent = 'تعذر الحظر.'; return; }
+            close();
+            if (r.requested) return alert(REQ_SENT_MSG);
+            await reload();
+        };
+        card.append(ban);
+    }
+    if (myRole === 'founder') {
+        const word = Object.assign(mk('input', INPUT), { type: 'text', placeholder: 'اكتب: مسح' });
+        const del = mk('button', 'w-full py-2.5 rounded-xl border border-red-600 text-red-300 text-sm hover:bg-red-900/30 disabled:opacity-40', 'مسح نهائي');
+        del.disabled = true;
+        word.oninput = () => { del.disabled = word.value.trim() !== 'مسح'; };
+        del.onclick = async () => {
+            del.disabled = true; msg.textContent = '';
+            // الصورة الأول: سياسة التخزين بتشترط إن صف الطالب لسه موجود
+            const { error: e1 } = await db.storage.from('student-photos').remove([t.id + '/photo.jpg']);
+            if (e1) { console.error('photo remove error:', e1); msg.textContent = 'تعذر مسح الصورة، فما اتمسحش حاجة.'; del.disabled = false; return; }
+            const { error } = await db.rpc('admin_purge_account', { p_id: t.id });
+            if (error) { console.error('purge error:', error); msg.textContent = 'تعذر المسح.'; del.disabled = false; return; }
+            close(); await reload();
+        };
+        card.append(mk('p', 'text-sm text-slate-400 mt-5 mb-2', 'المسح النهائي بيمسح الحساب واشتراكاته وحضوره وصورته، ومفيش رجوع.'), word, del);
+    }
+    card.append(msg);
+}
+const deleteStaff = (s, reload) => removeAccount('staff', s, reload);
+
+// ---------- تبويب المحظورين (المؤسس) ----------
+function initBanned() {
+    if ($('tabBanned')) return;
+    const tab = Object.assign(mk('button', '', 'المحظورين'), { id: 'tabBanned' });
+    $('tabHidden').after(tab);
+    const view = Object.assign(mk('div', 'hidden'), { id: 'bannedView' });
+    $('hiddenView').after(view);
+    const paint = on => { tab.className = 'px-5 py-2 rounded-full font-bold transition ' + (on ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'); };
+    tab.onclick = () => showTab('b');
+    const orig = window.showTab;
+    window.showTab = which => {
+        orig(which);
+        view.classList.toggle('hidden', which !== 'b');
+        paint(which === 'b');
+        if (which === 'b') loadBanned();
+    };
+    paint(false);
+}
+
+async function loadBanned() {
+    const box = $('bannedView');
+    const { data, error } = await db.rpc('admin_list_banned');
+    if (error) { console.error('list banned error:', error); return box.replaceChildren(mk('p', 'text-red-400', 'تعذر التحميل (step30 اتنفذ؟).')); }
+    if (!data.length) return box.replaceChildren(mk('p', 'text-slate-500 p-6 text-center', 'لا يوجد محظورين.'));
+    box.replaceChildren(...data.map(it => {
+        const row = mk('div', 'flex flex-wrap items-center justify-between gap-2 bg-slate-800 border border-slate-700 rounded-xl p-4 mb-2');
+        const info = mk('div');
+        info.append(mk('p', 'font-bold', it.name), mk('p', 'text-xs text-slate-400', `${it.kind === 'staff' ? (ROLE_AR[it.role] || it.role) : 'طالب'} • ${staffIdLabel(it.login)}`));
+        const un = mk('button', 'px-3 py-1.5 rounded-lg border border-green-600 text-green-300 text-sm hover:bg-green-900/30', 'فك الحظر');
+        un.onclick = async () => {
+            if (!confirm(`فك الحظر عن "${it.name}"؟`)) return;
+            const { error: e } = await db.rpc('admin_unban', { p_id: it.id });
+            if (e) { console.error('unban error:', e); return alert('تعذر التنفيذ.'); }
+            await loadBanned(); if (typeof load === 'function') load();
+        };
+        const del = mk('button', 'px-3 py-1.5 rounded-lg border border-red-600 text-red-300 text-sm hover:bg-red-900/30', 'مسح نهائي');
+        del.onclick = () => removeAccount(it.kind, it, loadBanned, false);
+        const btns = mk('div', 'flex gap-2'); btns.append(un, del);
+        row.append(info, btns); return row;
+    }));
 }

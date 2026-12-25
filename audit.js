@@ -7,7 +7,7 @@ const ACTION_AR = {
     lock_student: 'قفل حساب طالب', unlock_student: 'فتح حساب طالب',
     create_type: 'إنشاء باقة', update_type: 'تعديل باقة', set_type_active: 'تفعيل/إيقاف باقة',
     create_group: 'إنشاء مجموعة', update_group: 'تعديل مجموعة', group_add_member: 'إضافة طالب لمجموعة',
-    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين', set_mfa_required: 'تفعيل/إلغاء التحقق بخطوتين', set_permission: 'تغيير صلاحية', audit_event_deleted: 'مسح أحداث من السجل', delete_staff: 'حذف موظف', approve_student: 'الموافقة على تسجيل طالب', reject_student: 'رفض تسجيل طالب', promote_student: 'رفع صلاحيات طالب', request_action: 'طلب موافقة', decide_action: 'قرار على طلب',
+    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين', set_mfa_required: 'تفعيل/إلغاء التحقق بخطوتين', set_permission: 'تغيير صلاحية', audit_event_deleted: 'مسح أحداث من السجل', delete_staff: 'حظر موظف', ban_account: 'حظر طالب', unban_account: 'فك حظر', purge_account: 'مسح حساب نهائياً', staff_to_student: 'رجوع موظف لطالب', approve_student: 'الموافقة على تسجيل طالب', reject_student: 'رفض تسجيل طالب', promote_student: 'رفع صلاحيات طالب', set_staff_role: 'تغيير رتبة موظف', request_action: 'طلب موافقة', decide_action: 'قرار على طلب',
 };
 const AUDIT_PAGE = 100;
 let auditRows = [], auditHasMore = false;
@@ -43,6 +43,9 @@ function detailText(r) {
         case 'approve_student': return d.count ? `${d.count} طالب (الكل)` : (d.name || '');
         case 'reject_student': return d.name || '';
         case 'promote_student': return `${d.name || ''} ← ${ROLE_AR[d.role] || d.role || ''}`;
+        case 'set_staff_role': return `${ROLE_AR[d.from] || d.from || ''} ← ${ROLE_AR[d.to] || d.to || ''}`;
+        case 'ban_account': case 'unban_account': return d.name || '';
+        case 'purge_account': case 'staff_to_student': return `${d.name || ''} (${ROLE_AR[d.role] || 'طالب'})`;
         case 'delete_staff': return `${d.name || ''} (${ROLE_AR[d.role] || d.role || ''})`;
         case 'audit_event_deleted': return `${d.deleted} حدث`;
         case 'reset_mfa': return d.removed ? 'اتمسح التطبيق المربوط' : 'مكانش مفعّل';
