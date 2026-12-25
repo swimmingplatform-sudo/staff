@@ -95,7 +95,7 @@ async function loadCodes() {
         if (!c.used_at && !c.revoked && !expired) { const cd = mk('p', 'text-sky-300 font-bold'); cd.dataset.exp = c.expires_at; tcell.append(cd); }
         const tr = mk('tr', 'hover:bg-slate-800/60');
         const act = mk('td', 'p-3 text-left whitespace-nowrap');
-        if (isManager) {
+        if (canPerm('codes_manage')) {
             const mkBtn = (t, fn, c2) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${c2}`, t); b.onclick = fn; return b; };
             const run = (rpc, msg) => async () => {
                 if (!confirm(msg)) return;

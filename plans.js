@@ -15,7 +15,7 @@ let planEditId = null;
 const pf = {};
 
 window.initPlans = function () {
-    if (!['founder', 'deputy'].includes(myRole)) return;
+    if (!isManager || !canPerm('plans')) return;
     $('tabPlans').dataset.on = '1';
     $('tabPlans').classList.remove('hidden');
     $('tabPlans').onclick = () => showTab('p');

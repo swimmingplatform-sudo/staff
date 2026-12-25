@@ -161,6 +161,23 @@ async function boot() {
     if (window.initStaff) initStaff();
     if (window.initRequests) initRequests();      // بعد initStaff (بتلفّ showTab)
     if (window.initSignups) initSignups();
+    applyBasicTabPerms();
+    openFirstAllowedTab();
+}
+
+// تبويبا "الطلاب" و"الأكواد" ثابتين في الصفحة، فبنخبّيهم لو الصلاحية ممنوعة، وبنفتح أول تبويب مسموح
+function applyBasicTabPerms() {
+    [['tabStudents', 'view_students'], ['tabCodes', 'codes']].forEach(([id, perm]) => {
+        const el = $(id);
+        if (!el || canPerm(perm)) return;
+        el.dataset.gated = '1'; delete el.dataset.on; el.classList.add('hidden');
+    });
+}
+function openFirstAllowedTab() {
+    const order = [['s', 'tabStudents'], ['n', 'tabSignups'], ['c', 'tabCodes'], ['g', 'tabGroups'], ['q', 'tabScan'], ['p', 'tabPlans'],
+                   ['t', 'tabStaff'], ['r', 'tabRequests'], ['a', 'tabAudit'], ['m', 'tabScanners'], ['h', 'tabHidden']];
+    const first = order.find(([, id]) => $(id) && !$(id).classList.contains('hidden'));
+    showTab(first ? first[0] : 's');
 }
 
 // ---------- عين إظهار/إخفاء كلمة السر ----------
@@ -240,7 +257,7 @@ async function load() {
     if (t.error) { console.error(t.error); return alert('تعذر تحميل البيانات.'); }
     types = t.data;
     hiddenStudents = h.error ? [] : h.data;
-    await Promise.all([loadStats(), loadStudents()]);
+    if (canPerm('view_students')) await Promise.all([loadStats(), loadStudents()]);     // من غير صلاحية العرض مفيش تحميل للطلاب
 }
 
 async function loadStats() {
@@ -361,7 +378,7 @@ function openStudent(st) {
                 const side = mk('div', 'flex items-center gap-2');
                 side.append(mk('span', 'font-bold ' + cls, label));
                 [['active', 'تفعيل', s.status === 'suspended'], ['suspended', 'إيقاف', s.status === 'active'], ['cancelled', 'إلغاء', ['active', 'suspended'].includes(s.status)]]
-                    .filter(a => a[2] && isManager).forEach(([to, t]) => {
+                    .filter(a => a[2] && isManager && canPerm('sub_status')).forEach(([to, t]) => {
                         const b = mk('button', 'px-2 py-1 rounded-lg border border-slate-600 hover:bg-slate-700 text-xs', t);
                         b.onclick = async () => {
                             if (!confirm(`${t} هذا الاشتراك؟`)) return;
@@ -392,7 +409,7 @@ function openStudent(st) {
     }
 
     // كود تفعيل لهذا الطالب فقط (كود واحد)
-    card.append(mk('h4', 'font-bold mt-5 mb-2', 'كود تفعيل لهذا الطالب (كود واحد)'));
+    if (canPerm('codes')) card.append(mk('h4', 'font-bold mt-5 mb-2', 'كود تفعيل لهذا الطالب (كود واحد)'));
     const sel = typeSelect();
     const dur = durationField();
     const go = mk('button', 'btn-coral w-full py-2.5 disabled:opacity-60', 'توليد الكود');
@@ -418,7 +435,7 @@ function openStudent(st) {
             mk('p', 'text-xs text-slate-400 mb-3', 'ده الكود الوحيد اللي هيظهر، ومربوط بالطالب ده بس.'), row);
         out.replaceChildren(box);
     };
-    card.append(field('الباقة', sel), field('صلاحية الكود', dur.node), go, out);
+    if (canPerm('codes')) card.append(field('الباقة', sel), field('صلاحية الكود', dur.node), go, out);
     const rb = mk('button', 'flex-1 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'إعادة تعيين كلمة السر');
     rb.onclick = () => resetPassword('student', st);
     const pb = mk('button', 'flex-1 py-2 rounded-xl border border-sky-600 text-sky-300 text-sm hover:bg-sky-900/30', 'تغيير رقم الهاتف');

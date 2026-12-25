@@ -231,45 +231,70 @@ async function setMfaRequired(s, on, reload) {
 }
 
 
-// ---------- صلاحيات موظف (المؤسس بس): لكل فعل حساس: ممنوع / بموافقتك / مباشر (step25.sql) ----------
+// ---------- صلاحيات موظف (المؤسس بس) (step25 و step28) ----------
+// أقسام الموقع: مسموح / ممنوع. الأفعال الحساسة: ممنوع / بموافقتك / مباشر. من غير تحديد بيرجع للافتراضي حسب الرتبة.
 const PERM_AR = {
+    view_students: ['عرض الطلاب والإحصائيات', 'قايمة الطلاب وبياناتهم وملاحظات المدربين عليهم.'],
+    codes: ['توليد الأكواد وعرضها', 'تبويب الأكواد، وكود لطالب معيّن.'],
+    codes_manage: ['إلغاء وحذف الأكواد', ''],
+    sub_status: ['تغيير حالة الاشتراك', 'تفعيل / إيقاف / إلغاء اشتراك طالب.'],
+    signups: ['الموافقة على تسجيل الطلاب', 'تبويب التسجيل: موافقة ورفض.'],
+    groups_view: ['عرض المجموعات وكشف الحضور', ''],
+    groups_edit: ['إنشاء وتعديل المجموعات وأعضائها', ''],
+    attendance_fix: ['تصحيح حضور أيام فاتت', 'بيخصم أو يرجّع حصة من اشتراك الطالب.'],
+    plans: ['إدارة الباقات (الاسم والوصف والمميزات)', 'السعر والمدة والحصص من "إنشاء باقة أو تغيير سعرها" تحت.'],
+    scan: ['مسح الـ QR وتسجيل الحضور', 'موقع المسح، وتبويب المسح في الإدارة.'],
     grant_subscription: ['إضافة اشتراك مباشرة بدون كود', 'بيضيف اشتراك لطالب من غير ما يستعمل كود.'],
-    save_type: ['إنشاء باقة أو تغيير سعرها / مدتها / حصصها', 'تعديل الاسم والوصف والمميزات والترتيب مش مشمول (بتتحكم فيه الرتبة).'],
+    save_type: ['إنشاء باقة أو تغيير سعرها / مدتها / حصصها', 'تعديل الاسم والوصف والمميزات والترتيب بتتحكم فيه "إدارة الباقات".'],
     deactivate_staff: ['إيقاف حساب موظف', 'للرتب الأدنى بس. تفعيل حساب موقوف مش مشمول (بتتحكم فيه الرتبة).'],
     delete_staff: ['حذف حساب موظف', 'الحساب بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. للرتب الأدنى بس.'],
     clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
 };
+const PERM_SECTIONS = [
+    ['أقسام الموقع', ['view_students', 'codes', 'codes_manage', 'sub_status', 'signups', 'groups_view', 'groups_edit', 'attendance_fix', 'plans', 'scan']],
+    ['أفعال حساسة (ممكن تكون بموافقتك)', ['grant_subscription', 'save_type', 'deactivate_staff', 'delete_staff', 'clear_audit']],
+];
+const PERM_APPLIES = { coach: ['scan'], receptionist: ['scan'] };      // المدرب والاستقبال: المسح بس هو اللي ليه معنى (واجهتهم مختلفة)
 const LEVEL_AR = { deny: 'ممنوع', approve: 'بموافقتك', direct: 'مباشر' };
+const levelLabel = (lvl, simple) => (simple && lvl === 'direct') ? 'مسموح' : LEVEL_AR[lvl];
 
 async function openPermissions(s) {
     const { card } = groupModal('صلاحيات: ' + s.name);
-    card.append(mk('p', 'text-sm text-slate-400 mb-4', `الرتبة: ${ROLE_AR[s.role] || s.role}. اختار لكل فعل مستوى الصلاحية. "الافتراضي" بيرجّعه لقاعدة الرتبة.`));
-    const body = mk('div'); card.append(body, mk('p', 'text-xs text-slate-500 mt-4', 'الصلاحيات دي بتغطي الأفعال الحساسة بس حالياً. باقي أقسام الموقع لسه بتتحكم فيها الرتبة، وهتتضاف هنا بعدين.'));
-    const msg = mk('p', 'text-sm mt-3 hidden');
-    card.append(msg);
+    card.append(mk('p', 'text-sm text-slate-400 mb-4', `الرتبة: ${ROLE_AR[s.role] || s.role}. اختار لكل بند. "الافتراضي" بيرجّعه لقاعدة الرتبة.`));
+    const body = mk('div'); const msg = mk('p', 'text-sm mt-3 hidden');
+    card.append(body, msg);
     const { data, error } = await db.rpc('admin_get_permissions', { p_id: s.id });
-    if (error) { console.error('get permissions error:', error); return body.replaceChildren(mk('p', 'text-red-400', 'تعذر تحميل الصلاحيات (step25 اتنفذ؟).')); }
-    body.replaceChildren(...data.map(p => {
-        const row = mk('div', 'bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-3');
-        const [title, hint] = PERM_AR[p.perm] || [p.perm, ''];
-        row.append(mk('p', 'font-bold', title), mk('p', 'text-xs text-slate-500 mb-2', hint));
-        const sel = mk('select', INPUT);
-        sel.append(Object.assign(mk('option', '', `الافتراضي حسب الرتبة (${LEVEL_AR[p.default_level]})`), { value: '' }),
-            ...Object.entries(LEVEL_AR).map(([v, t]) => Object.assign(mk('option', '', t), { value: v })));
-        sel.value = p.is_default ? '' : p.level;
-        sel.onchange = async () => {
-            sel.disabled = true; msg.classList.add('hidden');
-            const { error: e } = await db.rpc('admin_set_permission', { p_id: s.id, p_perm: p.perm, p_level: sel.value || null });
-            sel.disabled = false;
-            msg.classList.remove('hidden');
-            if (e) { console.error('set permission error:', e); msg.className = 'text-sm mt-3 text-red-400'; msg.textContent = 'تعذر الحفظ.'; return; }
-            msg.className = 'text-sm mt-3 text-green-400'; msg.textContent = 'اتحفظ.';
-        };
-        row.append(sel);
-        return row;
-    }));
+    if (error) { console.error('get permissions error:', error); return body.replaceChildren(mk('p', 'text-red-400', 'تعذر تحميل الصلاحيات (step28 اتنفذ؟).')); }
+    const byKey = Object.fromEntries(data.map(p => [p.perm, p]));
+    const only = PERM_APPLIES[s.role];
+    const nodes = [];
+    PERM_SECTIONS.forEach(([title, keys]) => {
+        const rows = keys.filter(k => byKey[k] && (!only || only.includes(k))).map(k => {
+            const p = byKey[k];
+            const row = mk('div', 'bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-3');
+            const [name, hint] = PERM_AR[k] || [k, ''];
+            row.append(mk('p', 'font-bold', name));
+            if (hint) row.append(mk('p', 'text-xs text-slate-500 mb-2', hint));
+            const sel = mk('select', INPUT + (hint ? '' : ' mt-2'));
+            const opts = p.simple ? ['deny', 'direct'] : ['deny', 'approve', 'direct'];
+            sel.append(Object.assign(mk('option', '', `الافتراضي حسب الرتبة (${levelLabel(p.default_level, p.simple)})`), { value: '' }),
+                ...opts.map(v => Object.assign(mk('option', '', levelLabel(v, p.simple)), { value: v })));
+            sel.value = p.is_default ? '' : p.level;
+            sel.onchange = async () => {
+                sel.disabled = true; msg.classList.add('hidden');
+                const { error: e } = await db.rpc('admin_set_permission', { p_id: s.id, p_perm: k, p_level: sel.value || null });
+                sel.disabled = false; msg.classList.remove('hidden');
+                if (e) { console.error('set permission error:', e); msg.className = 'text-sm mt-3 text-red-400'; msg.textContent = 'تعذر الحفظ.'; return; }
+                msg.className = 'text-sm mt-3 text-green-400'; msg.textContent = 'اتحفظ.';
+            };
+            row.append(sel);
+            return row;
+        });
+        if (rows.length) nodes.push(mk('h4', 'font-black mt-4 mb-2 text-sky-300', title), ...rows);
+    });
+    if (only) nodes.push(mk('p', 'text-xs text-slate-500', 'المدرب والاستقبال واجهتهم مخصصة (مجموعاتي / مسح)، فباقي الأقسام ليها معنى للمشرف والنائب. لو عايزه يشوف أقسام الإدارة ارفع رتبته من "رفع الصلاحيات" لو كان طالب، أو اعمل له حساب بالرتبة المناسبة.'));
+    body.replaceChildren(...nodes);
 }
-
 
 // حذف موظف (رتبة أقل منك). حذف ناعم: بيتوقف وبيختفي من الموقع وبيتحفظ في Supabase. النائب بيبعت طلب موافقة للمؤسس.
 async function deleteStaff(s, reload) {

@@ -10,7 +10,7 @@ async function refreshSignupsCount() {
 }
 
 window.initSignups = function () {
-    if (!['founder', 'deputy', 'general_supervisor'].includes(myRole)) return;
+    if (!isManager || !canPerm('signups')) return;
     signupsTab = $('tabSignups');
     if (!signupsTab || !$('signupsView')) return;
     signupsTab.dataset.on = '1';

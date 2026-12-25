@@ -18,10 +18,12 @@ const slotsText = slots => (slots || []).map(s => `${DAY_AR[s.day]} ${s.time}`).
 
 let groupEditId = null;
 const gf = { days: {} };
-const canEditGroups = () => ['founder', 'deputy'].includes(myRole);   // المشرف العام بيشوف بس
+const canEditGroups = () => canPerm('groups_edit');               // إنشاء وتعديل المجموعات وأعضائها
+const canFixAttendance = () => canPerm('attendance_fix');          // تصحيح حضور أيام فاتت
+const canDeleteNotes = () => ['founder', 'deputy'].includes(myRole);   // حذف ملاحظات المدربين (بالرتبة)
 
 window.initGroups = function () {
-    if (!['founder', 'deputy', 'general_supervisor'].includes(myRole)) return;
+    if (!isManager || !canPerm('groups_view')) return;
     $('tabGroups').dataset.on = '1';
     $('tabGroups').classList.remove('hidden');
     $('tabGroups').onclick = () => showTab('g');
@@ -213,7 +215,7 @@ async function openStudentNotes(studentId, name) {
             const row = mk('div', 'bg-slate-900 rounded-xl p-3 mb-2 text-sm');
             row.append(mk('p', 'whitespace-pre-wrap', n.body),
                 mk('p', 'text-xs text-slate-500 mt-1', `${n.author_name || '-'}${n.group_name ? ' • ' + n.group_name : ''} • ${fmtDT(n.created_at)}`));
-            if (canEditGroups()) {
+            if (canDeleteNotes()) {
                 const d = mk('button', 'mt-2 px-2 py-1 rounded-lg border border-red-600 text-red-300 text-xs hover:bg-red-900/30', 'حذف');
                 d.onclick = async () => {
                     if (!confirm('حذف الملاحظة دي؟')) return;
@@ -264,7 +266,7 @@ async function openGroupAttendance(g) {
                 const st = r.present ? ['حضر', 'text-green-400'] : (taken ? ['غاب', 'text-red-400'] : ['-', 'text-slate-500']);
                 const right = mk('div', 'flex items-center gap-2 shrink-0');
                 right.append(mk('span', 'font-bold ' + st[1], st[0]));
-                if (canEditGroups()) {
+                if (canFixAttendance()) {
                     const fix = mk('button', 'px-2 py-1 rounded-lg border text-xs ' + (r.present
                         ? 'border-red-600 text-red-300 hover:bg-red-900/30' : 'border-sky-600 text-sky-300 hover:bg-sky-900/30'),
                         r.present ? 'إلغاء' : 'تسجيل حضور');

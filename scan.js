@@ -27,7 +27,7 @@ const scanState = { stream: null, active: false, timer: null, busy: false, detec
 let scanUI = null;
 
 window.initScan = function () {
-    if (!['founder', 'deputy', 'general_supervisor'].includes(myRole)) return;
+    if (!isManager || !canPerm('scan')) return;
     $('tabScan').dataset.on = '1';
     $('tabScan').classList.remove('hidden');
     $('tabScan').onclick = () => showTab('q');
