@@ -429,14 +429,17 @@ async function loadBanned() {
 }
 
 // ---------- بيانات الأكاديمية (المؤسس) — step39 ----------
-const INFO_FIELDS = [['phone1', 'تليفون 1'], ['phone2', 'تليفون 2'], ['whatsapp', 'واتساب (2010xxxxxxxx)'], ['email', 'الإيميل'],
+const INFO_FIELDS = [['phone1', 'تليفون 1'], ['phone2', 'تليفون 2'], ['whatsapp', 'واتساب'], ['email', 'الإيميل'],
     ['address', 'العنوان'], ['facebook', 'لينك فيسبوك'], ['instagram', 'لينك إنستجرام'], ['telegram', 'لينك تليجرام']];
+
+const PHONE_KEYS = ['phone1', 'phone2', 'whatsapp'];
+const toEnDigits = v => v.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 
 function initInfo() {
     if ($('tabInfo')) return;
     const tab = Object.assign(mk('button', '', 'بيانات الأكاديمية'), { id: 'tabInfo' });
     $('tabBanned').after(tab);
-    const view = Object.assign(mk('div', 'hidden max-w-xl mx-auto'), { id: 'infoView' });
+    const view = Object.assign(mk('div', 'hidden'), { id: 'infoView' });
     $('bannedView').after(view);
     const paint = on => { tab.className = 'px-5 py-2 rounded-full font-bold transition ' + (on ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'); };
     tab.onclick = () => showTab('i');
@@ -455,13 +458,22 @@ async function loadInfo() {
     const { data, error } = await db.from('academy_info').select('*').eq('id', 1).single();
     if (error) { console.error('load info error:', error); return box.replaceChildren(mk('p', 'text-red-400', 'تعذر التحميل (step39 اتنفذ؟).')); }
     const inputs = {};
-    const fields = INFO_FIELDS.map(([k, label]) => {
-        inputs[k] = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'text', value: data[k], maxLength: 300 });
-        return field(label, inputs[k]);
+    const grid = mk('div', 'grid grid-cols-1 sm:grid-cols-2 gap-x-4');
+    INFO_FIELDS.forEach(([k, label]) => {
+        const isPhone = PHONE_KEYS.includes(k);
+        const value = k === 'whatsapp' ? data[k].replace(/^2/, '') : data[k];
+        const el = inputs[k] = Object.assign(mk('input', INPUT), { type: isPhone ? 'tel' : 'text', dir: k === 'address' ? 'rtl' : 'ltr', value, maxLength: isPhone ? 11 : 300 });
+        if (isPhone) {
+            el.inputMode = 'numeric'; el.placeholder = '01xxxxxxxxx';
+            el.oninput = () => { el.value = toEnDigits(el.value).replace(/\D/g, '').slice(0, 11); };
+        }
+        grid.append(field(label, el));
     });
     const msg = mk('p', 'text-sm mt-3 text-slate-300');
     const save = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إرسال للموافقة');
     save.onclick = async () => {
+        const wrong = PHONE_KEYS.find(k => inputs[k].value && !/^01[0125]\d{8}$/.test(inputs[k].value));
+        if (wrong) { msg.textContent = `"${INFO_FIELDS.find(f => f[0] === wrong)[1]}" لازم 11 رقم ويبدأ بـ 010 أو 011 أو 012 أو 015.`; return; }
         save.disabled = true; msg.textContent = '';
         const p = Object.fromEntries(INFO_FIELDS.map(([k]) => [k, inputs[k].value.trim()]));
         const { error: e } = await db.rpc('admin_request_info_change', { p });
@@ -469,10 +481,12 @@ async function loadInfo() {
         if (e) {
             console.error('info change error:', e);
             msg.textContent = String(e.message).includes('not_linked') ? 'لازم تربط تنبيهات المؤسس على البوت الأول.'
-                : 'تعذر الإرسال. الواتساب بالشكل 2010xxxxxxxx واللينكات تبدأ بـ https://';
+                : 'تعذر الإرسال. اتأكد إن الأرقام 11 رقم واللينكات تبدأ بـ https://';
             return;
         }
         msg.textContent = 'اتبعت على تليفرام. وافق خلال 15 دقيقة، وبعدها حدّث الصفحة.';
     };
-    box.replaceChildren(...fields, save, msg);
+    const card = mk('div', 'bg-slate-800 border border-slate-700 rounded-xl p-4');
+    card.append(grid, save, msg);
+    box.replaceChildren(card);
 }
