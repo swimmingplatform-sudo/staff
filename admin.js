@@ -403,6 +403,12 @@ function openStudent(st) {
             }));
         });
 
+    if (canPerm('telegram_view')) {
+        const tgLine = mk('p', 'text-sm text-green-400 mt-3');
+        card.append(tgLine);
+        db.rpc('admin_telegram_linked', { p_student: st.id }).then(({ data }) => { if (data) tgLine.textContent = 'مربوط بتليفرام ✅'; });
+    }
+
     // إضافة مباشرة بدون كود (مؤسس / نائب فقط)
     if (isManager && canPerm('grant_subscription')) {
         card.append(mk('h4', 'font-bold mt-5 mb-2', 'إضافة اشتراك مباشرة (بدون كود)'));

@@ -20,6 +20,7 @@ window.initStaff = function () {
 
 function buildStaffForm() {
     const email = Object.assign(mk('input', INPUT), { type: 'text', inputMode: 'email', dir: 'ltr', placeholder: '01xxxxxxxxx أو name@gmail.com' });
+    const phone = Object.assign(mk('input', INPUT), { type: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx (إلزامي مع الإيميل)' });
     const name = Object.assign(mk('input', INPUT), { type: 'text', maxLength: 60 });
     const pass = Object.assign(mk('input', INPUT + ' font-mono'), { type: 'text', dir: 'ltr', placeholder: '10 حروف على الأقل' });
     const gen = mk('button', 'px-3 rounded-xl border border-slate-600 text-sm hover:bg-slate-700 whitespace-nowrap', 'توليد');
@@ -33,12 +34,12 @@ function buildStaffForm() {
     const go = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إنشاء الحساب');
     const out = mk('div', 'mt-4');
     const grid = mk('div', 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4');
-    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('كلمة السر', passRow), field('الدور', role));
+    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('الموبايل (لو كتبت بريد)', phone), field('كلمة السر', passRow), field('الدور', role));
     $('staffForm').replaceChildren(grid, tempRow, go, out);
 
     go.onclick = async () => {
         go.disabled = true;
-        const { error } = await db.functions.invoke('create-staff', { body: { email: email.value, password: pass.value, name: name.value, role: role.value, temporary: temp.checked } });
+        const { error } = await db.functions.invoke('create-staff', { body: { phone: phone.value, email: email.value, password: pass.value, name: name.value, role: role.value, temporary: temp.checked } });
         go.disabled = false;
         if (error) {
             console.error('create-staff error:', error);
@@ -51,7 +52,7 @@ function buildStaffForm() {
             ...(temp.checked ? [mk('p', 'text-xs text-yellow-300 mb-2', 'الكلمة دي مؤقتة: هيطلب منه يختار كلمة سر جديدة أول ما يدخل.')] : []),
             Object.assign(mk('p', 'font-mono', `${email.value}\n${pass.value}`), { dir: 'ltr', style: 'white-space:pre-line' }));
         out.replaceChildren(box);
-        [email, name, pass].forEach(i => { i.value = ''; });
+        [email, phone, name, pass].forEach(i => { i.value = ''; });
         loadStaff();
     };
 }
@@ -69,6 +70,7 @@ function staffRow(s, me) {
     const act = mk('td', 'p-3 text-left whitespace-nowrap');
     const canToggle = s.id !== me && s.role !== 'founder' && !(s.role === 'deputy' && myRole !== 'founder') && (!s.is_active || canPerm('deactivate_staff'));
     const btn = (t, cls, fn) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${cls}`, t); b.onclick = fn; return b; };
+    if (s.role !== 'founder' && (myRole === 'founder' || s.id === me)) act.append(btn('الموبايل', 'border-slate-600 hover:bg-slate-700', () => editPhone(s)));
     if (canToggle) act.append(btn(s.is_active ? 'إيقاف' : 'تفعيل', 'border-yellow-600 text-yellow-300 hover:bg-yellow-900/30', async () => {
         if (!confirm(`${s.is_active ? 'إيقاف' : 'تفعيل'} حساب ${s.name}؟`)) return;
         const r = await rpcOrRequest('admin_set_staff_active', { p_id: s.id, p_active: !s.is_active }, 'deactivate_staff', { id: s.id });
@@ -141,6 +143,7 @@ async function loadHidden() {
 // ---------- تبويب الماسحون (حسابات استقبال: بتدخل موقع المسح بس) ----------
 function buildScannersForm() {
     const email = Object.assign(mk('input', INPUT), { type: 'text', inputMode: 'email', dir: 'ltr', placeholder: '01xxxxxxxxx أو name@gmail.com' });
+    const phone = Object.assign(mk('input', INPUT), { type: 'tel', dir: 'ltr', placeholder: '01xxxxxxxxx (إلزامي مع الإيميل)' });
     const name = Object.assign(mk('input', INPUT), { type: 'text', maxLength: 60 });
     const pass = Object.assign(mk('input', INPUT + ' font-mono'), { type: 'text', dir: 'ltr', placeholder: '10 حروف على الأقل' });
     const gen = Object.assign(mk('button', 'px-3 rounded-xl border border-slate-600 text-sm hover:bg-slate-700 whitespace-nowrap', 'توليد'), { type: 'button' });
@@ -152,12 +155,12 @@ function buildScannersForm() {
     const go = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إنشاء حساب ماسح');
     const out = mk('div', 'mt-4');
     const grid = mk('div', 'grid grid-cols-1 sm:grid-cols-3 gap-x-4');
-    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('كلمة السر', passRow));
+    grid.append(field('الاسم', name), field('رقم الهاتف أو البريد', email), field('الموبايل (لو كتبت بريد)', phone), field('كلمة السر', passRow));
     $('scannersForm').replaceChildren(grid, tempRow, go, out);
 
     go.onclick = async () => {
         go.disabled = true;
-        const { error } = await db.functions.invoke('create-staff', { body: { email: email.value, password: pass.value, name: name.value, role: 'receptionist', temporary: temp.checked } });
+        const { error } = await db.functions.invoke('create-staff', { body: { phone: phone.value, email: email.value, password: pass.value, name: name.value, role: 'receptionist', temporary: temp.checked } });
         go.disabled = false;
         if (error) {
             console.error('create-staff error:', error);
@@ -171,7 +174,7 @@ function buildScannersForm() {
             ...(temp.checked ? [mk('p', 'text-xs text-yellow-300 mb-2', 'الكلمة دي مؤقتة: هيطلب منه يختار كلمة سر جديدة أول ما يدخل.')] : []),
             Object.assign(mk('p', 'font-mono', `${email.value}\n${pass.value}`), { dir: 'ltr', style: 'white-space:pre-line' }));
         out.replaceChildren(box);
-        [email, name, pass].forEach(i => { i.value = ''; });
+        [email, phone, name, pass].forEach(i => { i.value = ''; });
         loadScanners();
     };
 }
@@ -186,6 +189,7 @@ async function loadScanners() {
         const tr = mk('tr', 'hover:bg-slate-800/60');
         const act = mk('td', 'p-3 text-left whitespace-nowrap');
         const btn = (t, cls, fn) => { const b = mk('button', `px-2 py-1 rounded-lg border text-xs mr-1 ${cls}`, t); b.onclick = fn; return b; };
+        if (myRole === 'founder') act.append(btn('الموبايل', 'border-slate-600 hover:bg-slate-700', () => editPhone(s)));
         if (myRole === 'founder') act.append(btn('تغيير الرتبة', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => changeRole(s, loadScanners)));
         if (myRole === 'founder') act.append(btn('الصلاحيات', 'border-sky-600 text-sky-300 hover:bg-sky-900/30', () => openPermissions(s)));
         if (!s.is_active || canPerm('deactivate_staff')) act.append(
@@ -246,6 +250,7 @@ const PERM_AR = {
     groups_view: ['عرض المجموعات وكشف الحضور', ''],
     groups_edit: ['إنشاء وتعديل المجموعات وأعضائها', ''],
     delete_subscription: ['مسح الاشتراك الملغي', 'بيمسحه نهائياً من ملف الطالب ومن صفحته.'],
+    telegram_view: ['مشاهدة مين ربط بوت تليفرام', 'علامة في ملف الطالب.'],
     attendance_fix: ['تصحيح حضور أيام فاتت', 'بيخصم أو يرجّع حصة من اشتراك الطالب.'],
     plans: ['إدارة الباقات (الاسم والوصف والمميزات)', 'السعر والمدة والحصص من "إنشاء باقة أو تغيير سعرها" تحت.'],
     scan: ['مسح الـ QR وتسجيل الحضور', 'موقع المسح، وتبويب المسح في الإدارة.'],
@@ -256,7 +261,7 @@ const PERM_AR = {
     clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
 };
 const PERM_SECTIONS = [
-    ['أقسام الموقع', ['view_students', 'codes', 'codes_manage', 'sub_status', 'delete_subscription', 'signups', 'groups_view', 'groups_edit', 'attendance_fix', 'plans', 'scan']],
+    ['أقسام الموقع', ['view_students', 'codes', 'codes_manage', 'sub_status', 'delete_subscription', 'telegram_view', 'signups', 'groups_view', 'groups_edit', 'attendance_fix', 'plans', 'scan']],
     ['أفعال حساسة (ممكن تكون بموافقتك)', ['grant_subscription', 'save_type', 'deactivate_staff', 'delete_staff', 'clear_audit']],
 ];
 const PERM_APPLIES = { coach: ['scan'], receptionist: ['scan'] };      // المدرب والاستقبال: المسح بس هو اللي ليه معنى (واجهتهم مختلفة)
@@ -332,6 +337,15 @@ function changeRole(s, reload) {
         close(); await reload(); if (typeof load === 'function') load();
     };
     card.append(field('الرتبة الجديدة', sel), go, msg, back);
+}
+
+// رقم موبايل الموظف (step35): البوت بيتعرف عليه بيه
+async function editPhone(s) {
+    const phone = prompt(`رقم موبايل "${s.name}":`, '');
+    if (phone === null) return;
+    const { error } = await db.rpc('admin_set_staff_phone', { p_id: s.id, p_phone: phone.trim() });
+    if (error) { console.error('set phone error:', error); return alert('تعذر الحفظ. اتأكد إن الرقم صحيح ومش مسجّل لموظف تاني (وإن step35 اتنفذ).'); }
+    alert('اتحفظ.');
 }
 
 // حظر أو مسح نهائي. الحظر: البيانات محفوظة ويتفك من تبويب المحظورين. المسح: للمؤسس بس ومفيش رجوع.
