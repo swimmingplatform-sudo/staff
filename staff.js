@@ -14,7 +14,7 @@ window.initStaff = function () {
         $('tabStaff').dataset.on = '1'; $('tabStaff').classList.remove('hidden'); $('tabStaff').onclick = () => showTab('t'); buildStaffForm();
         $('tabScanners').dataset.on = '1'; $('tabScanners').classList.remove('hidden'); $('tabScanners').onclick = () => showTab('m'); buildScannersForm();
     }
-    if (myRole === 'founder') { $('tabHidden').dataset.on = '1'; $('tabHidden').classList.remove('hidden'); $('tabHidden').onclick = () => showTab('h'); initBanned(); }
+    if (myRole === 'founder') { $('tabHidden').dataset.on = '1'; $('tabHidden').classList.remove('hidden'); $('tabHidden').onclick = () => showTab('h'); initBanned(); initInfo(); }
     showTab('s');
 };
 
@@ -426,4 +426,53 @@ async function loadBanned() {
         const btns = mk('div', 'flex gap-2'); btns.append(un, del);
         row.append(info, btns); return row;
     }));
+}
+
+// ---------- بيانات الأكاديمية (المؤسس) — step39 ----------
+const INFO_FIELDS = [['phone1', 'تليفون 1'], ['phone2', 'تليفون 2'], ['whatsapp', 'واتساب (2010xxxxxxxx)'], ['email', 'الإيميل'],
+    ['address', 'العنوان'], ['facebook', 'لينك فيسبوك'], ['instagram', 'لينك إنستجرام'], ['telegram', 'لينك تليجرام']];
+
+function initInfo() {
+    if ($('tabInfo')) return;
+    const tab = Object.assign(mk('button', '', 'بيانات الأكاديمية'), { id: 'tabInfo' });
+    $('tabBanned').after(tab);
+    const view = Object.assign(mk('div', 'hidden max-w-xl mx-auto'), { id: 'infoView' });
+    $('bannedView').after(view);
+    const paint = on => { tab.className = 'px-5 py-2 rounded-full font-bold transition ' + (on ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'); };
+    tab.onclick = () => showTab('i');
+    const orig = window.showTab;
+    window.showTab = which => {
+        orig(which);
+        view.classList.toggle('hidden', which !== 'i');
+        paint(which === 'i');
+        if (which === 'i') loadInfo();
+    };
+    paint(false);
+}
+
+async function loadInfo() {
+    const box = $('infoView');
+    const { data, error } = await db.from('academy_info').select('*').eq('id', 1).single();
+    if (error) { console.error('load info error:', error); return box.replaceChildren(mk('p', 'text-red-400', 'تعذر التحميل (step39 اتنفذ؟).')); }
+    const inputs = {};
+    const fields = INFO_FIELDS.map(([k, label]) => {
+        inputs[k] = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'text', value: data[k], maxLength: 300 });
+        return field(label, inputs[k]);
+    });
+    const msg = mk('p', 'text-sm mt-3 text-slate-300');
+    const save = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إرسال للموافقة');
+    save.onclick = async () => {
+        save.disabled = true; msg.textContent = '';
+        const p = Object.fromEntries(INFO_FIELDS.map(([k]) => [k, inputs[k].value.trim()]));
+        const { error: e } = await db.rpc('admin_request_info_change', { p });
+        save.disabled = false;
+        if (e) {
+            console.error('info change error:', e);
+            msg.textContent = String(e.message).includes('not_linked') ? 'لازم تربط تنبيهات المؤسس على البوت الأول.'
+                : 'تعذر الإرسال. الواتساب بالشكل 2010xxxxxxxx واللينكات تبدأ بـ https://';
+            return;
+        }
+        msg.textContent = 'اتبعت على تليفرام. وافق خلال 15 دقيقة، وبعدها حدّث الصفحة.';
+    };
+    box.replaceChildren(...fields, save, msg);
 }
