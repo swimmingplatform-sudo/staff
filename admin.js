@@ -388,6 +388,16 @@ function openStudent(st) {
                         };
                         side.append(b);
                     });
+                if (s.status === 'cancelled' && canPerm('delete_subscription')) {
+                    const x = mk('button', 'px-2 py-1 rounded-lg border border-red-600 text-red-300 hover:bg-red-900/30 text-xs', 'مسح');
+                    x.onclick = async () => {
+                        if (!confirm('مسح الاشتراك الملغي نهائياً؟')) return;
+                        const { error } = await db.rpc('admin_delete_subscription', { p_id: s.id });
+                        if (error) { console.error(error); return alert('تعذر المسح (step33 اتنفذ؟).'); }
+                        close(); await load(); openStudent(st);
+                    };
+                    side.append(x);
+                }
                 row.append(info, side);
                 return row;
             }));
