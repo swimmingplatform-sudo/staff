@@ -406,7 +406,7 @@ function openStudent(st) {
     if (canPerm('telegram_view')) {
         const tgLine = mk('p', 'text-sm text-green-400 mt-3');
         card.append(tgLine);
-        db.rpc('admin_telegram_linked', { p_student: st.id }).then(({ data }) => { if (data) tgLine.textContent = 'مربوط بتليفرام ✅'; });
+        db.rpc('admin_telegram_linked', { p_student: st.id }).then(({ data }) => { if (data) tgLine.textContent = `مربوط بتليفرام ✅ ${data}`; });
     }
 
     // إضافة مباشرة بدون كود (مؤسس / نائب فقط)
