@@ -7,7 +7,7 @@ const ACTION_AR = {
     lock_student: 'قفل حساب طالب', unlock_student: 'فتح حساب طالب',
     create_type: 'إنشاء باقة', update_type: 'تعديل باقة', set_type_active: 'تفعيل/إيقاف باقة',
     create_group: 'إنشاء مجموعة', update_group: 'تعديل مجموعة', group_add_member: 'إضافة طالب لمجموعة',
-    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين', set_mfa_required: 'تفعيل/إلغاء التحقق بخطوتين', set_permission: 'تغيير صلاحية', audit_event_deleted: 'مسح أحداث من السجل', delete_staff: 'حظر موظف', deduct_session: 'خصم حصة', revert_deduction: 'ترجيع خصم', absence_switch: 'تشغيل/إيقاف خصم الغياب', request_postpone: 'طلب تأجيل حصة', decide_postpone: 'الرد على طلب تأجيل', request_info_change: 'طلب تغيير بيانات الأكاديمية', apply_info_change: 'تغيير بيانات الأكاديمية', delete_subscription: 'مسح اشتراك ملغي', ban_account: 'حظر طالب', unban_account: 'فك حظر', purge_account: 'مسح حساب نهائياً', staff_to_student: 'رجوع موظف لطالب', approve_student: 'الموافقة على تسجيل طالب', reject_student: 'رفض تسجيل طالب', promote_student: 'رفع صلاحيات طالب', set_staff_role: 'تغيير رتبة موظف', request_action: 'طلب موافقة', decide_action: 'قرار على طلب',
+    group_remove_member: 'إزالة طالب من مجموعة', attendance_undo: 'إلغاء حضور', attendance_fix: 'تصحيح حضور', audit_cleared: 'مسح السجل', reset_mfa: 'إعادة ضبط التحقق بخطوتين', set_mfa_required: 'تفعيل/إلغاء التحقق بخطوتين', set_permission: 'تغيير صلاحية', audit_event_deleted: 'مسح أحداث من السجل', delete_staff: 'حظر موظف', report_settings: 'تعديل مواعيد التقرير', deduct_session: 'خصم حصة', revert_deduction: 'ترجيع خصم', absence_switch: 'تشغيل/إيقاف خصم الغياب', request_postpone: 'طلب تأجيل حصة', decide_postpone: 'الرد على طلب تأجيل', request_info_change: 'طلب تغيير بيانات الأكاديمية', apply_info_change: 'تغيير بيانات الأكاديمية', delete_subscription: 'مسح اشتراك ملغي', ban_account: 'حظر طالب', unban_account: 'فك حظر', purge_account: 'مسح حساب نهائياً', staff_to_student: 'رجوع موظف لطالب', approve_student: 'الموافقة على تسجيل طالب', reject_student: 'رفض تسجيل طالب', promote_student: 'رفع صلاحيات طالب', set_staff_role: 'تغيير رتبة موظف', request_action: 'طلب موافقة', decide_action: 'قرار على طلب',
 };
 const AUDIT_PAGE = 100;
 let auditRows = [], auditHasMore = false;
@@ -186,4 +186,51 @@ async function deleteSelectedAudit() {
     auditSelected.clear(); updateAuditDel();
     alert(`تم مسح ${data} حدث.`);
     fetchAudit(false);
+}
+
+// ---------- التقرير اليومي (المؤسس) — step47 ----------
+const baseInitAudit = window.initAudit;
+window.initAudit = function (...args) {
+    const result = baseInitAudit.apply(this, args);
+    if (myRole !== 'founder' || $('reportBox')) return result;
+    const box = Object.assign(mk('div', 'bg-slate-800 border border-slate-700 rounded-xl p-4 mb-4'), { id: 'reportBox' });
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+    const date = Object.assign(mk('input', INPUT + ' mb-2'), { type: 'date', value: today });
+    const out = mk('div', 'text-sm');
+    const show = async kind => {
+        const { data, error } = await db.rpc('admin_report', { p_from: date.value, p_to: date.value });
+        if (error) { console.error(error); return out.replaceChildren(mk('p', 'text-red-400', 'تعذر التحميل (step47 اتنفذ؟).')); }
+        const rows = kind === 'att'
+            ? data.attendance.map(r => `${r.status === 'حضر' ? '✅' : '❌'} ${r.name} • ${r.grp}${r.time ? ' • ' + r.time : ''}${r.by ? ' • ' + r.by : ''}`)
+            : data.subs.map(r => `${r.at} • ${r.what} • ${r.name}${r.detail ? ' • ' + r.detail : ''}${r.by ? ' • بواسطة ' + r.by : ''}`);
+        out.replaceChildren(...(rows.length ? rows : ['لا يوجد.']).map(t => mk('p', 'py-1 border-t border-slate-700', t)));
+    };
+    const tab = (text, kind) => { const b = mk('button', 'px-4 py-2 ml-2 mb-2 rounded-xl border border-sky-600 text-sky-300 text-sm', text); b.onclick = () => show(kind); return b; };
+    box.append(mk('p', 'font-bold mb-2', 'تقرير اليوم'), date, tab('الطلاب', 'att'), tab('الاشتراكات', 'subs'), out);
+    $('auditView').prepend(box);
+    reportSettings(box);
+    return result;
+};
+
+// مواعيد إرسال التقرير: المؤسس الأساسي بس (step48). غيره الدالة بترفضه فمبيظهرلوش حاجة.
+async function reportSettings(box) {
+    const { data: c, error } = await db.rpc('admin_report_settings');
+    if (error) return;
+    const check = on => Object.assign(mk('input'), { type: 'checkbox', checked: on });
+    const time = v => Object.assign(mk('input', 'w-28 bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-sm'), { type: 'time', value: v.slice(0, 5), dir: 'ltr' });
+    const dOn = check(c.daily_on), dAt = time(c.daily_time), wOn = check(c.weekly_on), wAt = time(c.weekly_time);
+    const day = mk('select', 'bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-sm');
+    ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'].forEach((t, i) => day.append(Object.assign(mk('option', '', t), { value: i })));
+    day.value = c.weekly_day;
+    const row = (...els) => { const r = mk('label', 'flex flex-wrap items-center gap-2 mb-2 text-sm'); r.append(...els); return r; };
+    const msg = mk('span', 'text-sm text-slate-300');
+    const save = mk('button', 'btn-coral px-4 py-2', 'حفظ المواعيد');
+    save.onclick = async () => {
+        const { error: e } = await db.rpc('admin_report_settings', { p: { daily_on: dOn.checked, daily_time: dAt.value, weekly_on: wOn.checked, weekly_day: +day.value, weekly_time: wAt.value } });
+        msg.textContent = e ? ' تعذر الحفظ.' : ' اتحفظ.';
+    };
+    const wrap = mk('div', 'mt-4 border-t border-slate-700 pt-3');
+    wrap.append(mk('p', 'font-bold mb-2', 'الإرسال على تليجرام'), row(dOn, mk('span', '', 'يومي الساعة'), dAt),
+        row(wOn, mk('span', '', 'أسبوعي يوم'), day, mk('span', '', 'الساعة'), wAt), save, msg);
+    box.append(wrap);
 }
