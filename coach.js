@@ -56,7 +56,7 @@ async function openRoster(g) {
     const filter = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'search', placeholder: 'ابحث بالاسم أو رقم العضوية...' });
     const list = mk('div');
     box.replaceChildren(back, mk('h2', 'text-xl font-black', g.name),
-        mk('p', 'text-sm text-slate-400 mb-3', `${slotsText(g.slots)} • ${todayLabel()}`), summary, filter, list);
+        mk('p', 'text-sm text-slate-400 mb-3', `${slotsText(g.slots)} • ${todayLabel()}`), postponeButton(g), summary, filter, list);
     let rows = [];
 
     const draw = () => {
@@ -149,3 +149,84 @@ function openCoachNotes(g, r) {
     };
     load();
 }
+
+// ---------- تأجيل حصة النهارده (step44) ----------
+const POSTPONE_ERR = { no_session: 'مفيش حصة لسه ما بدأتش النهارده للمجموعة دي.', bad_time: 'الميعاد الجديد لازم يبقى بعد الأصلي، و"إلى" بعد "من".', forbidden: 'مش مصرّح لك.' };
+
+function postponeButton(g) {
+    const btn = mk('button', 'mb-3 px-4 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm hover:bg-yellow-900/30', 'تأجيل حصة النهارده');
+    btn.onclick = () => {
+        const { card, close } = groupModal('تأجيل: ' + g.name);
+        const start = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'time', dir: 'ltr' });
+        const end = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'time', dir: 'ltr' });
+        const reason = Object.assign(mk('input', INPUT + ' mb-3'), { type: 'text', maxLength: 200 });
+        const msg = mk('p', 'text-sm mt-2 text-slate-300');
+        const send = mk('button', 'btn-coral px-6 py-2.5 disabled:opacity-60', 'إرسال');
+        send.onclick = async () => {
+            send.disabled = true;
+            const { data, error } = await db.rpc('request_postpone', { p_group: g.id, p_start: start.value, p_end: end.value, p_reason: reason.value });
+            if (error) {
+                send.disabled = false; console.error(error);
+                const k = Object.keys(POSTPONE_ERR).find(x => error.message.includes(x));
+                msg.textContent = k ? POSTPONE_ERR[k] : 'تعذر الإرسال.';
+                return;
+            }
+            msg.textContent = data === 'approved' ? 'اتأجلت، والكل هيتبلّغ.' : 'الطلب اتبعت. الميعاد زي ما هو لحد ما يتوافق عليه.';
+            setTimeout(close, 2500);
+        };
+        card.append(field('من', start), field('إلى', end), field('السبب', reason), send, msg);
+    };
+    return btn;
+}
+
+// طلبات التأجيل المعلّقة في تبويب المجموعات (لمن معاه الصلاحية)
+const baseLoadGroups = window.loadGroups;
+window.loadGroups = async function () {
+    await baseLoadGroups();
+    // مفتاح الخصم التلقائي للغياب (المؤسس)
+    if (myRole === 'founder') {
+        const { data: on, error: se } = await db.rpc('admin_absence_switch');
+        if (!se) {
+            let sw = $('absenceSwitch');
+            if (!sw) { sw = Object.assign(mk('button'), { id: 'absenceSwitch' }); $('groupsForm').before(sw); }
+            sw.className = 'mb-3 ml-2 px-4 py-2 rounded-xl border text-sm ' + (on ? 'border-green-600 text-green-300' : 'border-slate-600 text-slate-300');
+            sw.textContent = on ? 'خصم الغياب التلقائي: شغال (دوس للإيقاف)' : 'خصم الغياب التلقائي: متوقف (دوس للتشغيل)';
+            sw.onclick = async () => {
+                if (!confirm(on ? 'إيقاف الخصم التلقائي؟' : 'تشغيل الخصم التلقائي؟ الغايب هيتخصم منه حصة.')) return;
+                await db.rpc('admin_absence_switch', { p_on: !on });
+                window.loadGroups();
+            };
+        }
+    }
+    // المؤسس أو صاحب صلاحية تعديل المجموعات يأجّل من هنا
+    if (canPerm('groups_edit') && !$('postponePick')) {
+        const { data: groups } = await db.rpc('admin_list_groups');
+        if (groups && groups.length && !$('postponePick')) {
+            const pick = Object.assign(mk('div', 'flex flex-wrap items-center gap-2 mb-3'), { id: 'postponePick' });
+            const sel = mk('select', INPUT);
+            sel.append(...groups.map(g => Object.assign(mk('option', '', g.name), { value: g.id })));
+            const go = mk('button', 'px-4 py-2 rounded-xl border border-yellow-600 text-yellow-300 text-sm', 'تأجيل حصة النهارده');
+            go.onclick = () => postponeButton(groups.find(g => g.id === sel.value)).onclick();
+            pick.append(sel, go);
+            $('groupsForm').before(pick);
+        }
+    }
+    let box = $('postponeBox');
+    if (!box) { box = Object.assign(mk('div'), { id: 'postponeBox' }); $('groupsForm').before(box); }
+    const { data, error } = await db.rpc('list_postpones');
+    if (error || !data.length) return box.replaceChildren();
+    box.replaceChildren(...data.map(p => {
+        const row = mk('div', 'flex flex-wrap items-center justify-between gap-2 bg-slate-800 border border-yellow-600 rounded-xl p-4 mb-2 text-sm');
+        row.append(mk('p', '', `${p.group_name}: من ${p.orig_time} إلى ${p.new_start} - ${p.new_end} • ${p.requester || ''} ${p.reason ? '• ' + p.reason : ''}`));
+        const act = ok => async () => {
+            const { data: r, error: e } = await db.rpc('decide_postpone', { p_id: p.id, p_ok: ok });
+            if (e) { console.error(e); return alert('مش مصرّح لك، أو الطلب من رتبة مساوية أو أعلى.'); }
+            if (r === 'expired') alert('الطلب انتهى.');
+            window.loadGroups();
+        };
+        const yes = mk('button', 'px-3 py-1.5 rounded-lg border border-green-600 text-green-300', 'موافق'); yes.onclick = act(true);
+        const no = mk('button', 'px-3 py-1.5 rounded-lg border border-red-600 text-red-300', 'رفض'); no.onclick = act(false);
+        const btns = mk('div', 'flex gap-2'); btns.append(yes, no); row.append(btns);
+        return row;
+    }));
+};

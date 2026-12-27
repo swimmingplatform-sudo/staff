@@ -403,6 +403,8 @@ function openStudent(st) {
             }));
         });
 
+    if (canPerm('deduct_sessions')) deductionsBox(card, st);
+
     if (canPerm('telegram_view')) {
         const tgLine = mk('p', 'text-sm text-green-400 mt-3');
         card.append(tgLine);
@@ -668,3 +670,38 @@ document.querySelectorAll('input[type="password"]').forEach(input => {
 });
 
 boot();
+
+// ---------- خصم حصة يدوي وسجل الخصم (step45) ----------
+function deductionsBox(card, st) {
+    const box = mk('div', 'mt-4');
+    card.append(box);
+    const load = async () => {
+        const { data, error } = await db.rpc('admin_list_deductions', { p_student: st.id });
+        if (error) return console.error(error);
+        const add = mk('button', 'px-3 py-1.5 rounded-lg border border-yellow-600 text-yellow-300 text-sm mb-2', 'خصم حصة');
+        add.onclick = async () => {
+            const reason = prompt('سبب الخصم:');
+            if (!reason) return;
+            const { error: e } = await db.rpc('admin_deduct_session', { p_student: st.id, p_reason: reason });
+            if (e) { console.error(e); return alert(e.message.includes('no_active') ? 'مفيش اشتراك ساري.' : 'تعذر الخصم.'); }
+            load();
+        };
+        const rows = data.map(d => {
+            const row = mk('div', 'flex items-center justify-between gap-2 text-xs border-t border-slate-800 py-1');
+            row.append(mk('span', '', `${fmt(d.session_date)} • ${d.kind === 'absence' ? 'غياب (تلقائي)' : 'يدوي: ' + d.reason + ' • ' + (d.by_name || '')}`
+                + (d.reverted_at ? ` • رجعت ${d.reverted_name ? 'بواسطة ' + d.reverted_name : ''}` : '')));
+            if (!d.reverted_at) {
+                const undo = mk('button', 'px-2 py-1 rounded-lg border border-sky-600 text-sky-300', 'رجّعها');
+                undo.onclick = async () => {
+                    const { error: e } = await db.rpc('admin_revert_deduction', { p_id: d.id });
+                    if (e) { console.error(e); return alert('تعذر التنفيذ.'); }
+                    load();
+                };
+                row.append(undo);
+            }
+            return row;
+        });
+        box.replaceChildren(add, ...rows);
+    };
+    load();
+}
