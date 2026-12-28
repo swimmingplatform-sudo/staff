@@ -253,6 +253,7 @@ const PERM_AR = {
     telegram_view: ['مشاهدة مين ربط بوت تليفرام', 'علامة في ملف الطالب.'],
     postpone_approve: ['الموافقة على تأجيل الحصص', 'لطلبات الرتب الأقل منه بس.'],
     deduct_sessions: ['خصم حصة وترجيعها', 'خصم يدوي من ملف الطالب.'],
+    guardian_approve: ['قبول أولياء الأمور', 'من ملف الطالب، ومعاه التفعيل اليدوي.'],
     attendance_fix: ['تصحيح حضور أيام فاتت', 'بيخصم أو يرجّع حصة من اشتراك الطالب.'],
     plans: ['إدارة الباقات (الاسم والوصف والمميزات)', 'السعر والمدة والحصص من "إنشاء باقة أو تغيير سعرها" تحت.'],
     scan: ['مسح الـ QR وتسجيل الحضور', 'موقع المسح، وتبويب المسح في الإدارة.'],
@@ -263,7 +264,7 @@ const PERM_AR = {
     clear_audit: ['مسح سجل العمليات', 'السجل نفسه مبيظهرش غير للمؤسسين.'],
 };
 const PERM_SECTIONS = [
-    ['أقسام الموقع', ['view_students', 'codes', 'codes_manage', 'sub_status', 'delete_subscription', 'telegram_view', 'postpone_approve', 'deduct_sessions', 'signups', 'groups_view', 'groups_edit', 'attendance_fix', 'plans', 'scan']],
+    ['أقسام الموقع', ['view_students', 'codes', 'codes_manage', 'sub_status', 'delete_subscription', 'telegram_view', 'postpone_approve', 'deduct_sessions', 'guardian_approve', 'signups', 'groups_view', 'groups_edit', 'attendance_fix', 'plans', 'scan']],
     ['أفعال حساسة (ممكن تكون بموافقتك)', ['grant_subscription', 'save_type', 'deactivate_staff', 'delete_staff', 'clear_audit']],
 ];
 const PERM_APPLIES = { coach: ['scan'], receptionist: ['scan'] };      // المدرب والاستقبال: المسح بس هو اللي ليه معنى (واجهتهم مختلفة)
