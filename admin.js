@@ -462,6 +462,20 @@ function openStudent(st) {
     pb.onclick = () => changePhone(st, () => { close(); reopenStudent(st.id); });
     const accRow = mk('div', 'flex gap-2 mt-5'); accRow.append(rb, pb);
     card.append(accRow);
+
+    const ppb = mk('button', 'w-full mt-2 py-2 rounded-xl border border-sky-600 text-sky-300 text-sm hover:bg-sky-900/30', 'تغيير رقم ولي الأمر');
+    ppb.onclick = async () => {
+        const v = prompt(`رقم ولي الأمر الجديد لـ ${st.name}`, st.parent_phone);
+        if (v === null) return;
+        const { error } = await db.rpc('admin_set_parent_phone', { p_id: st.id, p_phone: normPhone(v) });
+        if (error) {
+            console.error('admin_set_parent_phone error:', error);
+            const m = error.message || '';
+            return alert(m.includes('bad_phone') ? 'رقم الهاتف غير صحيح.' : m.includes('same_as_student') ? 'رقم ولي الأمر لازم يختلف عن رقم الطالب.' : 'تعذر تغيير الرقم.');
+        }
+        close(); reopenStudent(st.id);
+    };
+    card.append(ppb);
     const lk = mk('button', 'w-full mt-2 py-2 rounded-xl border text-sm ' + (st.account_locked
         ? 'border-green-600 text-green-300 hover:bg-green-900/30' : 'border-red-600 text-red-300 hover:bg-red-900/30'),
         st.account_locked ? 'فتح حساب الطالب' : 'قفل حساب الطالب (منع الدخول)');
