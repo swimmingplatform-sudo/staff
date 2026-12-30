@@ -182,6 +182,7 @@ async function boot() {
     if (window.initStaff) initStaff();
     if (window.initRequests) initRequests();      // بعد initStaff (بتلفّ showTab)
     if (window.initSignups) initSignups();
+    if (window.initGuardians) initGuardians();
     applyBasicTabPerms();
     openFirstAllowedTab();
 }
@@ -534,8 +535,8 @@ function showNewPassword(kind, target, password, temporary) {
     const copy = mk('button', 'px-4 py-2 rounded-lg border border-slate-600 text-sm hover:bg-slate-700', 'نسخ');
     copy.onclick = () => navigator.clipboard.writeText(password).then(() => { copy.textContent = 'تم النسخ'; });
     const row = mk('div', 'flex gap-2 justify-center mb-4'); row.append(copy);
-    if (kind === 'student' && target.phone) {
-        const msg = `أهلاً ${target.name}، تم تعيين كلمة سر جديدة لحسابك على موقع الأكاديمية:\n${password}\nادخل برقم هاتفك وكلمة السر دي، وهتختار كلمة سر جديدة خاصة بيك أول ما تدخل.`;
+    if (kind !== 'staff' && target.phone) {
+        const msg = `أهلاً ${target.name}، تم تعيين كلمة سر جديدة لحسابك على موقع الأكاديمية:\n${password}\nادخل برقم هاتفك وكلمة السر دي${kind === 'student' ? '، وهتختار كلمة سر جديدة خاصة بيك أول ما تدخل' : ' من صفحة ولي الأمر'}.`;
         row.append(Object.assign(mk('a', 'px-4 py-2 rounded-lg bg-green-600 hover:bg-green-500 text-sm font-bold', 'إرسال على واتساب'),
             { href: `https://wa.me/20${target.phone.slice(1)}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }));
     }

@@ -45,7 +45,7 @@
             </div>
         </header>
         <main class="max-w-7xl mx-auto px-4 py-8">
-            <div id="tabBar" class="flex flex-wrap gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabSignups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">التسجيل</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button><button id="tabPlans" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الباقات</button><button id="tabGroups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المجموعات</button><button id="tabScan" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">مسح QR</button><button id="tabScanners" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الماسحون</button><button id="tabRequests" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الطلبات</button><button id="tabAudit" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">السجل</button></div>
+            <div id="tabBar" class="flex flex-wrap gap-2 mb-6"><button id="tabStudents" class="px-5 py-2 rounded-full font-bold">الطلاب</button><button id="tabCodes" class="px-5 py-2 rounded-full font-bold">الأكواد</button><button id="tabGuardians" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">أولياء الأمور</button><button id="tabSignups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">التسجيل</button><button id="tabStaff" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الموظفون</button><button id="tabHidden" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المخفيون</button><button id="tabPlans" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الباقات</button><button id="tabGroups" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">المجموعات</button><button id="tabScan" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">مسح QR</button><button id="tabScanners" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الماسحون</button><button id="tabRequests" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">الطلبات</button><button id="tabAudit" data-gated="1" class="hidden px-5 py-2 rounded-full font-bold">السجل</button></div>
             <div id="studentsView">
             <div id="stats" class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8"></div>
             <input id="search" placeholder="ابحث بالاسم أو الهاتف أو رقم العضوية..." class="w-full mb-4 bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-sky-500">
@@ -59,6 +59,7 @@
             </div>
             <div id="pager" class="flex flex-wrap items-center justify-between gap-3 mt-4 text-sm"></div>
             </div>
+            <div id="guardiansView" class="hidden"></div>
             <div id="codesView" class="hidden">
                 <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 mb-6">
                     <h2 class="text-xl font-black mb-4">توليد أكواد</h2>
@@ -150,6 +151,7 @@
     <script src="coach.js"></script>
     <script src="requests.js"></script>
     <script src="signups.js"></script>
+    <script src="guardians.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
     <script src="scan.js"></script>
 </body>
