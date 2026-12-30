@@ -183,6 +183,7 @@ async function boot() {
     if (window.initRequests) initRequests();      // بعد initStaff (بتلفّ showTab)
     if (window.initSignups) initSignups();
     if (window.initGuardians) initGuardians();
+    if (window.initRefresh) initRefresh();
     applyBasicTabPerms();
     openFirstAllowedTab();
 }
@@ -287,8 +288,9 @@ async function loadStats() {
     const { data, error } = await db.rpc('admin_stats');
     if (error) { console.error('stats error:', error); return; }
     const r = (data && data[0]) || {};
+    const before = JSON.stringify(stats);
     stats = { students: Number(r.students_count || 0), active: Number(r.active_subs || 0), soon: Number(r.expiring_soon || 0) };
-    renderStats();
+    if (JSON.stringify(stats) !== before || !$('stats').childElementCount) renderStats();
 }
 
 function renderStats() {
@@ -299,6 +301,7 @@ function renderStats() {
     }));
 }
 
+let lastStudents = '';
 async function loadStudents() {
     const my = ++studentsReq;                                   // نتجاهل أي رد قديم لو المستخدم كمّل كتابة
     const { data, error } = await db.rpc('admin_students_page',
@@ -306,10 +309,14 @@ async function loadStudents() {
     if (my !== studentsReq) return;
     if (error) {
         console.error('students page error:', error);
+        lastStudents = '';
         $('pager').replaceChildren();
         return $('rows').replaceChildren(Object.assign(mk('tr'), { innerHTML: '<td colspan="5" class="p-6 text-center text-red-400">تعذر تحميل الطلاب</td>' }));
     }
     if (!data.length && studentPage > 0) { studentPage = 0; return loadStudents(); }   // الصفحة اتشالت (بعد حذف مثلاً)
+    const snap = JSON.stringify([studentPage, data]);
+    if (snap === lastStudents && $('rows').childElementCount) return;      // مفيش تغيير: منعيدش الرسم
+    lastStudents = snap;
     students = data;
     studentsTotal = data.length ? Number(data[0].total_count) : 0;
     render();
@@ -720,7 +727,13 @@ function deductionsBox(card, st) {
         add.onclick = async () => {
             const reason = prompt('سبب الخصم:');
             if (!reason) return;
-            const { error: e } = await db.rpc('admin_deduct_session', { p_student: st.id, p_reason: reason });
+            let date = null;
+            if (myRole === 'founder') {
+                const v = prompt('تاريخ الحصة (سيبه فاضي للنهارده) بالشكل 2026-12-25:', '');
+                if (v === null) return;
+                date = asciiDigits(v.trim()) || null;
+            }
+            const { error: e } = await db.rpc('admin_deduct_session', { p_student: st.id, p_reason: reason, p_date: date });
             if (e) { console.error(e); return alert(e.message.includes('no_active') ? 'مفيش اشتراك ساري.' : 'تعذر الخصم.'); }
             load();
         };
@@ -741,11 +754,18 @@ function deductionsBox(card, st) {
         });
         const excuse = mk('button', 'px-3 py-1.5 mr-2 rounded-lg border border-sky-600 text-sky-300 text-sm mb-2', 'عذر عن النهارده');
         excuse.onclick = async () => {
-            if (!confirm('تسجيل عذر؟ مش هيتخصم غياب النهارده.')) return;
-            const { error: e } = await db.rpc('admin_excuse_today', { p_student: st.id });
+            const why = prompt('سبب العذر (اختياري). العذر لحصة النهارده بس:', '');
+            if (why === null) return;
+            const { error: e } = await db.rpc('admin_excuse_today', { p_student: st.id, p_reason: why });
             alert(e ? 'تعذر التنفيذ.' : 'اتسجّل.');
+            if (!e) load();
         };
-        box.replaceChildren(add, excuse, ...rows);
+        const history = mk('div', 'mt-3');
+        box.replaceChildren(add, excuse, ...rows, history);
+        const { data: h, error: he } = await db.rpc('student_session_history', { p_student: st.id });
+        if (he) return console.error(he);
+        history.append(mk('p', 'font-bold mb-1', 'سجل الحصص'), ...h.map(x => mk('p', 'text-xs border-t border-slate-800 py-1',
+            `${fmt(x.date)} • ${x.type}${x.at ? ' • ' + fmtDT(x.at) : ''}${x.reason ? ' • السبب: ' + x.reason : ''}`)));
     };
     load();
 }
@@ -765,21 +785,29 @@ function guardiansBox(card, st) {
         };
         const rows = data.map(g => {
             const row = mk('div', 'flex items-center justify-between gap-2 text-sm border-t border-slate-800 py-1');
-            row.append(mk('span', '', `${g.phone} • ${g.status === 'pending' ? 'مستني' : 'موافق عليه'}${Number(g.chat_id) === 0 ? ' (يدوي)' : ''}`));
+            const state = g.banned ? 'محظور' : g.status === 'pending' ? 'مستني موافقتك' : g.has_account ? 'مربوط وعنده حساب'
+                : g.via_telegram ? 'مربوط بتليجرام' : 'مربوط، لسه ما عملش حساب';
+            row.append(mk('span', '', `${g.name || 'ولي أمر'} • ${g.phone} • ${state}`));
             const btns = mk('div', 'flex gap-2');
             if (g.status === 'pending') { const y = mk('button', 'px-2 py-1 rounded-lg border border-green-600 text-green-300 text-xs', 'موافق'); y.onclick = () => run(g.chat_id, true); btns.append(y); }
-            const n = mk('button', 'px-2 py-1 rounded-lg border border-red-600 text-red-300 text-xs', 'إلغاء'); n.onclick = () => run(g.chat_id, false); btns.append(n);
+            const n = mk('button', 'px-2 py-1 rounded-lg border border-red-600 text-red-300 text-xs', 'فك الربط'); n.onclick = () => run(g.chat_id, false); btns.append(n);
             row.append(btns); return row;
         });
-        const manual = mk('button', 'mt-2 px-3 py-1.5 rounded-lg border border-slate-600 text-sm', 'ولي أمر من غير تليجرام: طلّع كود');
-        manual.onclick = async () => {
+        const giveCode = async () => {
             if (!confirm('اتأكدت إن اللي قدامك ولي أمر الطالب؟')) return;
             const { data: code, error: e } = await db.rpc('admin_guardian_code', { p_student: st.id });
-            if (e) return alert('تعذر التنفيذ (الطالب لازم يكون متوافق عليه).');
+            if (e) return alert(e.message.includes('guardian_banned') ? 'ولي الأمر ده محظور.' : 'تعذر التنفيذ (الطالب لازم يكون متوافق عليه).');
             alert(`الكود: ${code}\nصالح 24 ساعة. يكتبه في صفحة "ولي الأمر" برقمه ورقم ابنه.`);
             load();
         };
-        box.replaceChildren(mk('p', 'font-bold mb-1', 'أولياء الأمور'), ...rows, manual);
+        const extra = [];
+        const needsCode = data.some(g => g.status === 'approved' && !g.has_account && !g.banned);
+        if (!data.length || needsCode) {
+            const b = mk('button', 'mt-2 px-3 py-1.5 rounded-lg border border-slate-600 text-sm', data.length ? 'طلّع كود تسجيل' : 'ولي أمر من غير تليجرام: طلّع كود');
+            b.onclick = giveCode;
+            extra.push(b);
+        }
+        box.replaceChildren(mk('p', 'font-bold mb-1', 'أولياء الأمور'), ...rows, ...extra);
     };
     load();
 }
@@ -829,3 +857,16 @@ function guardiansBox(card, st) {
     const start = () => { add(); new MutationObserver(add).observe(document.body, { childList: true, subtree: true }); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 50)); else setTimeout(start, 50);
 })();
+
+// لو النهارده مش يوم المجموعة: رسالة واضحة، والمؤسس بس يقدر يسجلها حصة تعويضية.
+async function attendanceRpc(fn, args) {
+    let res = await db.rpc(fn, args);
+    const m = String((res.error && res.error.message) || '').match(/wrong_day:(.*)/);
+    if (!m) return res;
+    const msg = `مجموعة الطالب يوم ${m[1]} — النهاردة مش يوم حصته`;
+    const { data: role } = await db.rpc('my_staff_role');
+    if (role === 'founder' && confirm(msg + '.\nتسجلها حصة تعويضية؟')) return db.rpc(fn, { ...args, p_makeup: true });
+    if (role !== 'founder') alert(msg);
+    res.error.dayMsg = msg;
+    return res;
+}

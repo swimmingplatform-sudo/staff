@@ -32,7 +32,7 @@ window.initSignups = function () {
 
 async function loadSignups() {
     const box = $('signupsView');
-    box.replaceChildren(mk('p', 'text-slate-400', 'جاري التحميل...'));
+    if (!box.childElementCount) box.replaceChildren(mk('p', 'text-slate-400', 'جاري التحميل...'));
     const { data, error } = await db.rpc('admin_list_pending_students');
     if (error) { console.error('list pending students error:', error); return box.replaceChildren(mk('p', 'text-red-400', 'تعذر تحميل طلبات التسجيل (step27 اتنفذ؟).')); }
     const after = async () => { await loadSignups(); refreshSignupsCount(); if (typeof load === 'function') load(); };

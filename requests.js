@@ -54,7 +54,7 @@ window.initRequests = function () {
 
 async function loadRequests() {
     const box = $('requestsView');
-    box.replaceChildren(mk('p', 'text-slate-400', 'جاري التحميل...'));
+    if (!box.childElementCount) box.replaceChildren(mk('p', 'text-slate-400', 'جاري التحميل...'));
     const { data, error } = await db.rpc('admin_list_requests', { p_limit: 100 });
     if (error) { console.error('list requests error:', error); return box.replaceChildren(mk('p', 'text-red-400', 'تعذر تحميل الطلبات.')); }
     const founder = myRole === 'founder';

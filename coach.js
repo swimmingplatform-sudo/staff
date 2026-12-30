@@ -92,8 +92,8 @@ async function openRoster(g) {
         b.onclick = async () => {
             if (present && !confirm(`إلغاء حضور ${r.name}؟ الحصة هترجع له.`)) return;
             b.disabled = true;
-            const { error } = await db.rpc('mark_attendance', { p_group_id: g.id, p_student_id: r.student_id, p_present: !present });
-            if (error) { console.error('mark attendance error:', error); b.disabled = false; alert(coachErr(error)); return reload(); }
+            const { error } = await attendanceRpc('mark_attendance', { p_group_id: g.id, p_student_id: r.student_id, p_present: !present });
+            if (error) { console.error('mark attendance error:', error); b.disabled = false; if (!error.dayMsg) alert(coachErr(error)); return reload(); }
             await reload();
         };
         const nb = mk('button', 'shrink-0 px-3 py-2.5 rounded-xl border border-slate-600 text-slate-300 text-sm hover:bg-slate-700', 'ملاحظة');

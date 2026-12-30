@@ -284,8 +284,8 @@ async function openGroupAttendance(g) {
                     fix.onclick = async () => {
                         if (!confirm(r.present ? `إلغاء حضور ${r.student_name} يوم ${fmt(d)}؟ الحصة هترجع له.` : `تسجيل حضور ${r.student_name} يوم ${fmt(d)}؟ هتتخصم حصة من اشتراكه.`)) return;
                         fix.disabled = true;
-                        const { error: e } = await db.rpc('admin_set_attendance', { p_group_id: g.id, p_student_id: r.student_id, p_date: d, p_present: !r.present });
-                        if (e) { console.error(e); fix.disabled = false; return alert(groupErr(e)); }
+                        const { error: e } = await attendanceRpc('admin_set_attendance', { p_group_id: g.id, p_student_id: r.student_id, p_date: d, p_present: !r.present });
+                        if (e) { console.error(e); fix.disabled = false; return e.dayMsg ? undefined : alert(groupErr(e)); }
                         load();
                     };
                     right.append(fix);

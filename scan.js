@@ -286,8 +286,8 @@ function renderScanned(token, s) {
             const warn = markedAny && !g.marked ? '\nتنبيه: الطالب مسجّل حضوره النهاردة في مجموعة تانية، وده هيخصم حصة تانية.' : '';
             if (!confirm(`تسجيل حضور ${s.name} في "${g.name}"؟\nهتتخصم حصة، ومينفعش تتلغي من هنا.${warn}`)) return;
             card.querySelectorAll('button').forEach(x => { x.disabled = true; });
-            const { data: res, error } = await db.rpc('staff_scan_mark', { p_secret: token, p_group_id: g.id });
-            if (error) { console.error('scan mark error:', error); return showScanProblem(scanErr(error)); }
+            const { data: res, error } = await attendanceRpc('staff_scan_mark', { p_secret: token, p_group_id: g.id });
+            if (error) { console.error('scan mark error:', error); return showScanProblem(error.dayMsg || scanErr(error)); }
             if (res === 'invalid_token') return showScanProblem(SCAN_ERR.invalid_token);
             showScanDone(s, g, res === 'marked');
         };
